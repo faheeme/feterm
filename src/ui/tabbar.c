@@ -38,8 +38,8 @@ size_t tabbar_menu_items(const te_tabbar_menu_ctx *ctx, te_menu_item *out, size_
 
     out[n] = hinted(TE_TB_DUPLICATE, "Duplicate tab", k, TE_ACT_CLONE_TAB, true);
     out[n++].separator_before = true;
-    if (ctx->can_reconnect) {
-        out[n++] = menu_item(TE_TB_RECONNECT, "Reconnect", "", true);
+    if (ctx->sessions > 0) {
+        out[n++] = menu_item(TE_TB_RECONNECT, ctx->sessions > 1 ? "Reconnect all" : "Reconnect", "", true);
     }
 
     out[n] = hinted(TE_TB_MOVE_LEFT, "Move left", k, TE_ACT_MOVE_TAB_LEFT, !first);
@@ -53,6 +53,35 @@ size_t tabbar_menu_items(const te_tabbar_menu_ctx *ctx, te_menu_item *out, size_
     out[n++].danger = true;
     out[n] = menu_item(TE_TB_CLOSE_RIGHT, "Close tabs to the right", "", !last);
     out[n++].danger = true;
+    return n;
+}
+
+size_t tabbar_pane_menu_items(const te_pane_menu_ctx *ctx, te_menu_item *out, size_t max)
+{
+    if (ctx == nullptr || out == nullptr || max < TE_MENU_MAX_ITEMS) {
+        return 0;
+    }
+    const te_keymap *k = ctx->keys;
+    size_t n = 0;
+    out[n++] = hinted(TE_PM_MOVE_LEFT, "Move left", k, TE_ACT_MOVE_PANE_LEFT, ctx->left);
+    out[n++] = hinted(TE_PM_MOVE_RIGHT, "Move right", k, TE_ACT_MOVE_PANE_RIGHT, ctx->right);
+    out[n++] = hinted(TE_PM_MOVE_UP, "Move up", k, TE_ACT_MOVE_PANE_UP, ctx->up);
+    out[n++] = hinted(TE_PM_MOVE_DOWN, "Move down", k, TE_ACT_MOVE_PANE_DOWN, ctx->down);
+    out[n] = hinted(TE_PM_SWAP_NEXT, "Swap with next pane", k, TE_ACT_SWAP_NEXT_PANE, ctx->others);
+    out[n++].separator_before = true;
+    out[n++] = hinted(TE_PM_SWAP_PREV, "Swap with previous pane", k, TE_ACT_SWAP_PREV_PANE, ctx->others);
+
+    out[n] = hinted(TE_PM_SPLIT_RIGHT, "Split right", k, TE_ACT_CLONE_SPLIT_RIGHT, true);
+    out[n++].separator_before = true;
+    out[n++] = hinted(TE_PM_SPLIT_DOWN, "Split down", k, TE_ACT_CLONE_SPLIT_DOWN, true);
+    out[n++] = hinted(TE_PM_ZOOM, ctx->zoomed ? "Unzoom pane" : "Zoom pane", k, TE_ACT_TOGGLE_ZOOM, ctx->others);
+    if (ctx->session) {
+        out[n++] = menu_item(TE_PM_RECONNECT, "Reconnect", "", true);
+    }
+
+    out[n] = hinted(TE_PM_CLOSE, "Close pane", k, TE_ACT_CLOSE_PANE, true);
+    out[n].danger = true;
+    out[n++].separator_before = true;
     return n;
 }
 

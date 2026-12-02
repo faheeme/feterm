@@ -106,6 +106,8 @@ typedef struct app {
 
     /* Mouse */
     te_pane      *mouse_pane;        /* pane that received the press */
+    te_pane      *pane_drag;         /* pane being dragged onto another (PANE_DRAG_MODS + left) */
+    te_pane      *pane_drop;         /* pane under the pointer while dragging */
     bool          press_valid;       /* primary button down, not dragged yet */
     uint16_t      press_col, press_row;
     uint32_t      press_mods;
@@ -249,15 +251,27 @@ static int padding_px(const app *a)
     return (int)lroundf((float)a->cfg.padding * a->scale);
 }
 
-static int tab_bar_height(const app *a)
+/* The tab bar's height with ntabs tabs open. */
+static int tab_bar_height_for(const app *a, size_t ntabs)
 {
-    bool show = a->cfg.tab_bar == TE_TABBAR_ALWAYS || (a->cfg.tab_bar == TE_TABBAR_AUTO && a->layout.ntabs > 1);
+    bool show = a->cfg.tab_bar == TE_TABBAR_ALWAYS || (a->cfg.tab_bar == TE_TABBAR_AUTO && ntabs > 1);
     return show ? (int)lroundf((float)font_metrics(a->font)->cell_h * 1.6f) : 0;
 }
 
-static void grid_for_rect(const app *a, int w, int h, uint16_t *cols, uint16_t *rows)
+static int tab_bar_height(const app *a)
 {
-    const te_font_metrics *m = font_metrics(a->font);
+    return tab_bar_height_for(a, a->layout.ntabs);
+}
+
+/* The font a pane draws with: its own when it is zoomed, else the window's. */
+static te_font *pane_font(const app *a, const te_pane *p)
+{
+    return p != nullptr && p->font != nullptr ? p->font : a->font;
+}
+
+static void grid_for_rect(const app *a, const te_font *font, int w, int h, uint16_t *cols, uint16_t *rows)
+{
+    const te_font_metrics *m = font_metrics(font);
     int pad = padding_px(a);
     int c = (w - 2 * pad) / (m->cell_w > 0 ? m->cell_w : 1);
     int r = (h - 2 * pad) / (m->cell_h > 0 ? m->cell_h : 1);
@@ -350,7 +364,7 @@ static void relayout(app *a)
         p->h = h;
         uint16_t cols = 0;
         uint16_t rows = 0;
-        grid_for_rect(a, w, h, &cols, &rows);
+        grid_for_rect(a, pane_font(a, p), w, h, &cols, &rows);
         (void)pane_resize(p, cols, rows, (uint16_t)TE_CLAMP(w - 2 * pad, 0, UINT16_MAX),
                           (uint16_t)TE_CLAMP(h - 2 * pad, 0, UINT16_MAX));
     }
@@ -404,19 +418,63 @@ static void apply_size(app *a)
     return TE_OK;
 }
 
+/* Give p its own font at pt points, or back the window's font when pt is the window's size. */
+[[nodiscard]] static te_err set_pane_font(app *a, te_pane *p, float pt)
+{
+    te_font *nf = nullptr;
+    if (pt != a->font_pt) {
+        te_err rc = font_create(&nf, a->cfg.font_family, pt * 96.0f / 72.0f * a->scale, a->cfg.line_height);
+        if (rc != TE_OK) {
+            return rc;
+        }
+    }
+    te_font *old = p->font;
+    p->font = nf;
+    p->font_pt = nf != nullptr ? pt : 0.0f;
+    if (old != nullptr) {
+        renderer_forget_font(a->ren, old);
+        font_destroy(&old);
+    }
+    return TE_OK;
+}
+
+static void drop_pane_font(app *a, te_pane *p)
+{
+    (void)set_pane_font(a, p, a->font_pt);   /* the window's size: frees, never fails */
+}
+
+/* After the window's font changed (config reload, DPI): rebuild the zoomed panes' fonts. */
+static void reload_pane_fonts(app *a)
+{
+    te_pane *all[MAX_PANES] = { 0 };
+    size_t n = layout_all_panes(&a->layout, all, TE_ARRAY_LEN(all));
+    for (size_t i = 0; i < n; i++) {
+        if (all[i]->font != nullptr && set_pane_font(a, all[i], all[i]->font_pt) != TE_OK) {
+            drop_pane_font(a, all[i]);
+        }
+    }
+}
+
+/* Zoom the focused pane only; the others, the tab bar and the sidebar keep their size. */
 static void zoom(app *a, float delta, bool reset)
 {
-    float old = a->font_pt;
-    a->font_pt = reset ? a->cfg.font_size : TE_CLAMP(a->font_pt + delta, 5.0f, 72.0f);
-    if (a->font_pt == old) {
+    te_pane *p = focus_pane(a);
+    if (p == nullptr) {
         return;
     }
-    if (load_font(a) != TE_OK) {
-        a->font_pt = old;
-        LOG_W("could not load font at %.1fpt", (double)a->font_pt);
+    float cur = p->font != nullptr ? p->font_pt : a->font_pt;
+    float pt = reset ? a->font_pt : TE_CLAMP(cur + delta, 5.0f, 72.0f);
+    if (pt == cur) {
         return;
     }
-    apply_size(a);
+    if (set_pane_font(a, p, pt) != TE_OK) {
+        LOG_W("could not load font at %.1fpt", (double)pt);
+        return;
+    }
+    relayout(a);
+    char msg[48] = { 0 };
+    (void)str_fmt(msg, sizeof msg, "Zoom %d%%", (int)lroundf(pt * 100.0f / a->font_pt));
+    show_toast(a, msg);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -465,7 +523,7 @@ static void host_cell_size(void *user, uint16_t *w, uint16_t *h)
 {
     te_pane *p = user;
     app *a = p->owner;
-    const te_font_metrics *m = font_metrics(a->font);
+    const te_font_metrics *m = font_metrics(pane_font(a, p));
     *w = (uint16_t)TE_CLAMP(m->cell_w, 0, UINT16_MAX);
     *h = (uint16_t)TE_CLAMP(m->cell_h, 0, UINT16_MAX);
 }
@@ -537,19 +595,45 @@ static te_err watch_pty(app *a, te_pane *p)
 #endif
 }
 
-/* Start a shell (or the -e command for the very first pane) in cwd. */
-static te_pane *spawn_pane(app *a, const char *cwd, const char *const *argv)
+typedef enum { OPEN_TAB, OPEN_SPLIT_RIGHT, OPEN_SPLIT_DOWN } open_where;
+
+/*
+ * The size a new pane will have once it is placed (a new tab, or a split of the
+ * focused pane), so its program starts at that size. Starting at another size and
+ * resizing straight after makes the program (an SSH session's remote side) see a
+ * size change it then has to redraw for.
+ */
+static void new_pane_rect(app *a, open_where where, int *w, int *h)
+{
+    int r[4] = { 0 };
+    if (where != OPEN_TAB && focus_pane(a) != nullptr &&
+        layout_split_rect(&a->layout, where == OPEN_SPLIT_RIGHT, r)) {
+        *w = r[2];
+        *h = r[3];
+        return;
+    }
+    layout_sidebar(a);
+    int ax = 0;
+    int aw = 0;
+    term_area(a, &ax, &aw);
+    *w = aw;
+    *h = a->height - tab_bar_height_for(a, a->layout.ntabs + 1);
+}
+
+/* Start a shell (or the -e command for the very first pane) in cwd, sized for where it goes. */
+static te_pane *spawn_pane(app *a, const char *cwd, const char *const *argv, open_where where)
 {
     if (layout_count_panes(&a->layout) >= MAX_PANES) {
         show_toast(a, "Too many panes");
         return nullptr;
     }
-    te_pane *f = focus_pane(a);
-    int w = f != nullptr ? f->w : a->width;
-    int h = f != nullptr ? f->h : a->height;
+    int w = 0;
+    int h = 0;
+    new_pane_rect(a, where, &w, &h);
+    int pad = padding_px(a);
     uint16_t cols = 0;
     uint16_t rows = 0;
-    grid_for_rect(a, w, h, &cols, &rows);
+    grid_for_rect(a, a->font, w, h, &cols, &rows);
     te_pane_spawn sp = {
         .id = ++a->next_pane_id,
         .owner = a,
@@ -566,8 +650,8 @@ static te_pane *spawn_pane(app *a, const char *cwd, const char *const *argv)
         .cwd = cwd,
         .cols = cols,
         .rows = rows,
-        .px_w = (uint16_t)TE_CLAMP(w, 0, UINT16_MAX),
-        .px_h = (uint16_t)TE_CLAMP(h, 0, UINT16_MAX),
+        .px_w = (uint16_t)TE_CLAMP(w - 2 * pad, 0, UINT16_MAX),
+        .px_h = (uint16_t)TE_CLAMP(h - 2 * pad, 0, UINT16_MAX),
     };
     te_pane *p = nullptr;
     te_err rc = pane_create(&p, &sp);
@@ -590,7 +674,7 @@ static void show_banner(app *a, te_pane *p)
     if (!a->cfg.banner || p == nullptr) {
         return;
     }
-    const te_font_metrics *m = font_metrics(a->font);
+    const te_font_metrics *m = font_metrics(pane_font(a, p));
     int cw = m->cell_w > 0 ? m->cell_w : 8;
     int ch = m->cell_h > 0 ? m->cell_h : 16;
     uint16_t rows = 2;
@@ -630,6 +714,7 @@ static void close_pane(app *a, te_pane *p)
     }
     if (a->mouse_pane == p) a->mouse_pane = nullptr;
     if (a->hover_pane == p) { a->hover_pane = nullptr; a->hover_valid = false; }
+    if (a->pane_drag == p || a->pane_drop == p) { a->pane_drag = nullptr; a->pane_drop = nullptr; }
     if (a->sbar_drag == p) a->sbar_drag = nullptr;
     if (a->sbar_hover == p) a->sbar_hover = nullptr;
     a->drag_split = nullptr;
@@ -646,6 +731,7 @@ static void close_pane(app *a, te_pane *p)
     if (a->layout.ntabs != tabs_before) {
         tabbar_reset(&a->tb);   /* tab positions changed under the menu, rename or drag */
     }
+    drop_pane_font(a, p);
     pane_destroy(&p);
     if (empty) {
         a->running = false;
@@ -660,7 +746,7 @@ static void new_tab(app *a)
     char buf[4096] = { 0 };
     const char *cwd = nullptr;
     inherit_cwd(a, buf, sizeof buf, &cwd);
-    te_pane *p = spawn_pane(a, cwd, nullptr);
+    te_pane *p = spawn_pane(a, cwd, nullptr, OPEN_TAB);
     if (p == nullptr) {
         return;
     }
@@ -680,7 +766,7 @@ static void split(app *a, bool side_by_side)
     char buf[4096] = { 0 };
     const char *cwd = nullptr;
     inherit_cwd(a, buf, sizeof buf, &cwd);
-    te_pane *p = spawn_pane(a, cwd, nullptr);
+    te_pane *p = spawn_pane(a, cwd, nullptr, side_by_side ? OPEN_SPLIT_RIGHT : OPEN_SPLIT_DOWN);
     if (p == nullptr) {
         return;
     }
@@ -723,7 +809,6 @@ static void host_sb_copy(void *user, const char *text)
     show_toast(a, "Copied");
 }
 
-typedef enum { OPEN_TAB, OPEN_SPLIT_RIGHT, OPEN_SPLIT_DOWN } open_where;
 
 /* Start a session in a new pane: a new tab, or a split of the focused pane. */
 static void open_session(app *a, const te_session *s, const te_session_eff *eff, open_where where)
@@ -749,18 +834,22 @@ static void open_session(app *a, const te_session *s, const te_session_eff *eff,
         return;
     }
     const char *const *argv = ps->launch.argc > 0 ? ps->launch.argv : nullptr;
-    te_pane *p = spawn_pane(a, ps->launch.cwd[0] != '\0' ? ps->launch.cwd : nullptr, argv);
+    bool split_pane = where != OPEN_TAB && focus_pane(a) != nullptr;
+    te_pane *p = spawn_pane(a, ps->launch.cwd[0] != '\0' ? ps->launch.cwd : nullptr, argv,
+                            split_pane ? where : OPEN_TAB);
     if (p == nullptr) {
         TE_FREE(ps);
         return;
     }
     p->sess = ps;   /* the pane owns it now; argv points into it, for reconnecting */
     ps = nullptr;
+    if (s->fixed_width && (s->type == TE_SESS_SSH || s->type == TE_SESS_TELNET)) {
+        p->fixed_cols = term_cols(p->term);   /* the width it logs in with, already its final one */
+    }
     bool banner = s->type == TE_SESS_LOCAL && s->command[0] == '\0';   /* a saved local shell starts like any other */
     p->started_ms = plat_ticks_ms();
     p->last_input_ms = p->started_ms;
     apply_session_highlight(p, s);
-    bool split_pane = where != OPEN_TAB && focus_pane(a) != nullptr;
     te_err lr = split_pane ? layout_split(&a->layout, p, where == OPEN_SPLIT_RIGHT) : layout_add_tab(&a->layout, p);
     if (lr != TE_OK) {
         show_toast(a, split_pane ? "Too many panes in this tab" : "Too many tabs");
@@ -816,12 +905,29 @@ static void pane_note(te_pane *p, const char *msg)
     term_feed(p->term, (const uint8_t *)msg, strlen(msg));
 }
 
+/* Start a session's connection again. One that is still up is dropped first (a fresh
+ * login, e.g. so a fixed-width pane takes the window's current width). */
 static void reconnect_pane(app *a, te_pane *p)
 {
-    if (p == nullptr || p->sess == nullptr || !p->disconnected) {
+    if (p == nullptr || p->sess == nullptr) {
         return;
     }
+    if (!p->disconnected) {
+        if (p->tag >= 0) {
+            plat_unwatch_fd(a->plat, p->tag);   /* its end is ours, not a dropped connection */
+            p->tag = -1;
+        }
+        p->disconnected = true;
+        p->reconnect_tries = 0;
+    }
     pane_note(p, "\r\n\x1b[2m[Reconnecting...]\x1b[0m\r\n");
+    if (p->fixed_cols != 0 && p->view_cols >= 2 && p->view_cols != p->fixed_cols) {
+        /* A fresh login: fixed width starts over at the width the pane has now. */
+        p->fixed_cols = p->view_cols;
+        sel_clear(&p->sel);
+        (void)term_resize(p->term, p->fixed_cols, term_rows(p->term));
+        p->col_off = 0;
+    }
     const te_launch *l = &p->sess->launch;
     te_err rc = pane_respawn(p, &a->cfg, l->argc > 0 ? l->argv : nullptr, l->cwd[0] != '\0' ? l->cwd : nullptr);
     if (rc == TE_OK && watch_pty(a, p) != TE_OK) {
@@ -1409,6 +1515,7 @@ static void reload_config(app *a)
         } else if (load_ui_font(a) != TE_OK) {
             LOG_W("could not load the sidebar font; keeping the previous one");
         }
+        reload_pane_fonts(a);
     }
     te_pane *all[MAX_PANES] = { 0 };
     size_t n = layout_all_panes(&a->layout, all, TE_ARRAY_LEN(all));
@@ -1483,6 +1590,23 @@ static void jump_prompt(app *a, te_pane *p, int dir)
 
 static void tab_rename_begin(app *a, size_t idx);
 static void tab_move(app *a, size_t from, size_t to);
+
+/* Held with the left button, these drag a pane onto another to swap them. */
+#ifdef __APPLE__
+#define PANE_DRAG_MODS (TE_MOD_SUPER | TE_MOD_ALT)
+#else
+#define PANE_DRAG_MODS (TE_MOD_CTRL | TE_MOD_SHIFT | TE_MOD_ALT)
+#endif
+
+/* Pane p trades places with other (same tab); p keeps the focus in its new spot. */
+static void swap_with(app *a, te_pane *p, te_pane *other)
+{
+    if (p == nullptr || other == nullptr || !layout_swap_panes(&a->layout, p, other)) {
+        return;
+    }
+    layout_set_focus(&a->layout, p);
+    relayout(a);
+}
 static void tab_ui_key(app *a, const te_event *ev, uint32_t kmods);
 static void tab_ui_text(app *a, const char *utf8);
 
@@ -1535,6 +1659,12 @@ static void do_action(app *a, te_action act)
     case TE_ACT_MOVE_TAB_LEFT:
         if (a->layout.active > 0) tab_move(a, a->layout.active, a->layout.active - 1);
         break;
+    case TE_ACT_SWAP_NEXT_PANE:   swap_with(a, p, layout_swap_target(&a->layout, p, 1)); break;
+    case TE_ACT_SWAP_PREV_PANE:   swap_with(a, p, layout_swap_target(&a->layout, p, -1)); break;
+    case TE_ACT_MOVE_PANE_LEFT:   swap_with(a, p, layout_neighbor(&a->layout, p, -1, 0)); break;
+    case TE_ACT_MOVE_PANE_RIGHT:  swap_with(a, p, layout_neighbor(&a->layout, p, 1, 0)); break;
+    case TE_ACT_MOVE_PANE_UP:     swap_with(a, p, layout_neighbor(&a->layout, p, 0, -1)); break;
+    case TE_ACT_MOVE_PANE_DOWN:   swap_with(a, p, layout_neighbor(&a->layout, p, 0, 1)); break;
     case TE_ACT_MOVE_TAB_RIGHT:
         if (a->layout.active + 1 < a->layout.ntabs) tab_move(a, a->layout.active, a->layout.active + 1);
         break;
@@ -1587,6 +1717,15 @@ static void on_key(app *a, const te_event *ev)
     a->suppress_text = false;
     if (ev->key.key == TE_KEY_NONE) {
         return;   /* a key FeTerm doesn't map: only its text event (if any) counts */
+    }
+    if (a->pane_drag != nullptr) {
+        if (ev->key.key == TE_KEY_ESCAPE) {
+            a->pane_drag = nullptr;   /* Esc drops the pane where it was */
+            a->pane_drop = nullptr;
+            a->need_render = true;
+            a->suppress_text = true;
+            return;
+        }
     }
     uint32_t kmods = ev->key.mods & (TE_MOD_SHIFT | TE_MOD_CTRL | TE_MOD_ALT | TE_MOD_SUPER);
     /* Printable keys without Ctrl/Alt arrive again as text; only those may produce text. */
@@ -1697,13 +1836,14 @@ static void on_text(app *a, const te_event *ev)
 
 static bool pixel_to_cell(const app *a, const te_pane *p, float px, float py, uint16_t *col, uint16_t *row)
 {
-    const te_font_metrics *m = font_metrics(a->font);
+    const te_font_metrics *m = font_metrics(pane_font(a, p));
     float pad = (float)padding_px(a);
     float fx = (px - (float)p->x - pad) / (float)m->cell_w;
     float fy = (py - (float)p->y - pad) / (float)m->cell_h;
     if (!(fx >= 0.0f && fy >= 0.0f)) {
         return false;
     }
+    fx += (float)p->col_off;   /* a fixed-width terminal scrolled sideways */
     if (fx >= (float)term_cols(p->term) || fy >= (float)term_rows(p->term)) {
         return false;
     }
@@ -1715,9 +1855,9 @@ static bool pixel_to_cell(const app *a, const te_pane *p, float px, float py, ui
 /* Like pixel_to_cell, but positions outside the pane snap to its edge. */
 static void pixel_to_cell_clamped(const app *a, const te_pane *p, float px, float py, uint16_t *col, uint16_t *row)
 {
-    const te_font_metrics *m = font_metrics(a->font);
+    const te_font_metrics *m = font_metrics(pane_font(a, p));
     float pad = (float)padding_px(a);
-    float fx = (px - (float)p->x - pad) / (float)m->cell_w;
+    float fx = (px - (float)p->x - pad) / (float)m->cell_w + (float)p->col_off;
     float fy = (py - (float)p->y - pad) / (float)m->cell_h;
     *col = (uint16_t)TE_CLAMP(fx, 0.0f, (float)term_cols(p->term) - 1.0f);
     *row = (uint16_t)TE_CLAMP(fy, 0.0f, (float)term_rows(p->term) - 1.0f);
@@ -1761,7 +1901,7 @@ static bool pane_scrollbar(const app *a, const te_pane *p, te_scrollbar *out)
     if (p == nullptr || p->term == nullptr || term_modes(p->term)->alt_screen) {
         return false;
     }
-    const te_font_metrics *m = font_metrics(a->font);
+    const te_font_metrics *m = font_metrics(pane_font(a, p));
     bool active = a->sbar_drag == p || a->sbar_hover == p;
     return scrollbar_geom(term_scrollback_count(p->term), term_rows(p->term), term_view_offset(p->term), p->w, p->h,
                           (float)m->cell_h, a->scale, active, out);
@@ -1939,17 +2079,16 @@ static te_painter ui_painter(app *a)
     return p;
 }
 
-/* A session in the tab is down and can be started again. */
-static bool tab_reconnectable(const app *a, size_t idx)
+/* Saved sessions in the tab: the ones Reconnect starts again. */
+static size_t tab_sessions(const app *a, size_t idx)
 {
     te_pane *list[TE_MAX_PANES_PER_TAB] = { 0 };
     size_t n = idx < a->layout.ntabs ? layout_tab_panes(&a->layout.tabs[idx], list, TE_ARRAY_LEN(list)) : 0;
+    size_t count = 0;
     for (size_t i = 0; i < n; i++) {
-        if (list[i]->sess != nullptr && list[i]->disconnected) {
-            return true;
-        }
+        count += list[i]->sess != nullptr ? 1u : 0u;
     }
-    return false;
+    return count;
 }
 
 static void close_tab(app *a, size_t idx)
@@ -2023,7 +2162,7 @@ static void open_tab_menu(app *a, size_t idx, float x, float y)
         .tab = idx,
         .ntabs = a->layout.ntabs,
         .named = a->layout.tabs[idx].name[0] != '\0',
-        .can_reconnect = tab_reconnectable(a, idx),
+        .sessions = tab_sessions(a, idx),
         .keys = &a->cfg.keys,
     };
     te_menu_item items[TE_MENU_MAX_ITEMS] = { 0 };
@@ -2031,6 +2170,7 @@ static void open_tab_menu(app *a, size_t idx, float x, float y)
     te_painter p = ui_painter(a);
     menu_open(&a->tb.menu, items, n, x, y, (float)a->width, (float)a->height, &p);
     a->tb.menu_tab = idx;
+    a->tb.menu_pane = 0;
     a->need_render = true;
 }
 
@@ -2115,8 +2255,63 @@ static void tab_confirm_result(app *a, te_form_result r)
     }
 }
 
+/* Right-click in a pane: move, swap, split, zoom or close it. */
+static void open_pane_menu(app *a, te_pane *p, float x, float y)
+{
+    tab_rename_commit(a);
+    layout_set_focus(&a->layout, p);
+    const te_tab *t = layout_active(&a->layout);
+    te_pane_menu_ctx ctx = {
+        .left = layout_neighbor(&a->layout, p, -1, 0) != nullptr,
+        .right = layout_neighbor(&a->layout, p, 1, 0) != nullptr,
+        .up = layout_neighbor(&a->layout, p, 0, -1) != nullptr,
+        .down = layout_neighbor(&a->layout, p, 0, 1) != nullptr,
+        .others = t != nullptr && t->npanes > 1,
+        .zoomed = t != nullptr && t->zoomed,
+        .session = p->sess != nullptr,
+        .keys = &a->cfg.keys,
+    };
+    te_menu_item items[TE_MENU_MAX_ITEMS] = { 0 };
+    size_t n = tabbar_pane_menu_items(&ctx, items, TE_ARRAY_LEN(items));
+    te_painter pt = ui_painter(a);
+    menu_open(&a->tb.menu, items, n, x, y, (float)a->width, (float)a->height, &pt);
+    a->tb.menu_pane = p->id;
+    update_window_title(a);
+    a->need_render = true;
+}
+
+static void run_pane_menu(app *a, int id)
+{
+    te_pane *p = pane_by_id(a, a->tb.menu_pane);
+    a->tb.menu_pane = 0;
+    if (p == nullptr) {
+        return;   /* it closed while the menu was open */
+    }
+    layout_set_focus(&a->layout, p);
+    switch (id) {
+    case TE_PM_MOVE_LEFT:   swap_with(a, p, layout_neighbor(&a->layout, p, -1, 0)); break;
+    case TE_PM_MOVE_RIGHT:  swap_with(a, p, layout_neighbor(&a->layout, p, 1, 0)); break;
+    case TE_PM_MOVE_UP:     swap_with(a, p, layout_neighbor(&a->layout, p, 0, -1)); break;
+    case TE_PM_MOVE_DOWN:   swap_with(a, p, layout_neighbor(&a->layout, p, 0, 1)); break;
+    case TE_PM_SWAP_NEXT:   swap_with(a, p, layout_swap_target(&a->layout, p, 1)); break;
+    case TE_PM_SWAP_PREV:   swap_with(a, p, layout_swap_target(&a->layout, p, -1)); break;
+    case TE_PM_SPLIT_RIGHT: clone_pane(a, OPEN_SPLIT_RIGHT); break;
+    case TE_PM_SPLIT_DOWN:  clone_pane(a, OPEN_SPLIT_DOWN); break;
+    case TE_PM_ZOOM:        layout_toggle_zoom(&a->layout); relayout(a); break;
+    case TE_PM_RECONNECT:   reconnect_pane(a, p); break;
+    case TE_PM_CLOSE:       close_pane(a, p); break;
+    default: break;
+    }
+    update_window_title(a);
+    a->need_render = true;
+}
+
 static void run_tab_menu(app *a, int id)
 {
+    if (a->tb.menu_pane != 0) {
+        run_pane_menu(a, id);
+        return;
+    }
     size_t idx = a->tb.menu_tab;
     if (idx >= a->layout.ntabs) {
         return;
@@ -2137,7 +2332,7 @@ static void run_tab_menu(app *a, int id)
         te_pane *list[TE_MAX_PANES_PER_TAB] = { 0 };
         size_t n = layout_tab_panes(&a->layout.tabs[idx], list, TE_ARRAY_LEN(list));
         for (size_t i = 0; i < n; i++) {
-            reconnect_pane(a, list[i]);   /* does nothing for a pane that is up */
+            reconnect_pane(a, list[i]);   /* does nothing for a plain shell */
         }
         break;
     }
@@ -2351,6 +2546,16 @@ static void on_button(app *a, const te_event *ev)
             a->need_render = true;
         }
         a->mouse_pane = hit;
+        /* Pane drag: picks the pane up; releasing it over another swaps the two. */
+        const te_tab *tab = layout_active(&a->layout);
+        if (b == TE_MB_LEFT && hit != nullptr && tab != nullptr && tab->npanes > 1 &&
+            (mods & (TE_MOD_SHIFT | TE_MOD_CTRL | TE_MOD_ALT | TE_MOD_SUPER)) == PANE_DRAG_MODS) {
+            a->pane_drag = hit;
+            a->pane_drop = hit;
+            plat_set_pointer(a->plat, TE_POINTER_DEFAULT);
+            a->need_render = true;
+            return;
+        }
         /* Scrollbar: grab the thumb where it was pressed, or jump the thumb's
          * middle to a press on the track; either way, dragging follows. */
         te_scrollbar sb;
@@ -2367,6 +2572,19 @@ static void on_button(app *a, const te_event *ev)
         a->sbar_drag = nullptr;
         a->need_render = true;
         return;
+    }
+    if (a->pane_drag != nullptr) {
+        if (!ev->button.down && b == TE_MB_LEFT) {
+            te_pane *from = a->pane_drag;
+            te_pane *to = layout_pane_at(&a->layout, ix, iy);
+            a->pane_drag = nullptr;
+            a->pane_drop = nullptr;
+            if (to != nullptr && to != from) {
+                swap_with(a, from, to);
+            }
+            a->need_render = true;
+        }
+        return;   /* other buttons do nothing mid-drag */
     }
     if (!ev->button.down && a->drag_split != nullptr && b == TE_MB_LEFT) {
         a->drag_split = nullptr;
@@ -2396,6 +2614,13 @@ static void on_button(app *a, const te_event *ev)
     uint16_t row = 0;
     bool inside = pixel_to_cell(a, p, ev->button.x, ev->button.y, &col, &row);
 
+    /* Right-click opens the pane menu, unless right pastes ([mouse] mouse_paste = right);
+     * Shift+right-click always does (and gets past programs that use the mouse). */
+    if (b == TE_MB_RIGHT && ev->button.down && (!is_paste_button(a, b) || (mods & TE_MOD_SHIFT) != 0)) {
+        a->buttons_held &= (uint8_t)~bit;
+        open_pane_menu(a, p, ev->button.x, ev->button.y);
+        return;
+    }
     if (is_paste_button(a, b)) {
         if (ev->button.down && inside) {
             paste_text(a, plat_primary_get(a->plat));
@@ -2462,6 +2687,19 @@ static void on_motion(app *a, const te_event *ev)
         return;
     }
     if (a->tb.confirm.open) {
+        return;
+    }
+    if (a->pane_drag != nullptr) {
+        if (!left) {
+            a->pane_drag = nullptr;   /* the release happened where we did not see it */
+            a->pane_drop = nullptr;
+        } else {
+            te_pane *over = layout_pane_at(&a->layout, (int)ev->motion.x, (int)ev->motion.y);
+            if (over != nullptr && over != a->pane_drop) {
+                a->pane_drop = over;
+            }
+        }
+        a->need_render = true;
         return;
     }
     if (a->tb.pressed) {
@@ -2633,6 +2871,7 @@ static void handle_event(app *a, const te_event *ev)
             } else if (load_ui_font(a) != TE_OK) {
                 LOG_W("could not reload the sidebar font for the new scale");
             }
+            reload_pane_fonts(a);
             apply_size(a);
         }
         break;
@@ -2817,6 +3056,7 @@ static void render_pane(app *a, te_pane *p, bool focused_pane, bool several, uin
         .hover = a->hover_valid && a->hover_pane == p ? &a->hover : nullptr,
     };
     float bell = p->bell_until_ms > now ? (float)(p->bell_until_ms - now) / (float)BELL_MS : 0.0f;
+    pane_follow_cursor(p);
     te_frame f = {
         .width = p->w,
         .height = p->h,
@@ -2832,6 +3072,8 @@ static void render_pane(app *a, te_pane *p, bool focused_pane, bool several, uin
         .anim_key = p->id,
         .now_ms = now,
         .scrollbar_active = a->sbar_drag == p || a->sbar_hover == p,
+        .shift_x = (int)p->col_off * font_metrics(pane_font(a, p))->cell_w,
+        .font = p->font,
     };
     if (p->w > 0 && p->h > 0) {
         (void)renderer_draw(a->ren, p->term, &o, &f);
@@ -2868,7 +3110,7 @@ static void render(app *a, uint64_t now)
     c.toast = now < a->toast_until_ms ? a->toast : nullptr;
     c.modal = a->pending_paste != nullptr ? a->modal : nullptr;
     renderer_chrome(a->ren, &c);
-    bool tab_overlay = a->tb.menu.open || a->tb.confirm.open;
+    bool tab_overlay = a->tb.menu.open || a->tb.confirm.open || a->pane_drag != nullptr;
     if (a->sb_ready || tab_overlay) {
         const te_theme *t = &a->theme;
         te_ui_colors uc = {
@@ -2890,6 +3132,20 @@ static void render(app *a, uint64_t now)
             layout_sidebar(a);
             sidebar_live_sync(a);
             sidebar_draw(&a->sb, &painter, &uc);
+        }
+        /* A pane being dragged: dim it, and mark the pane it would swap with. */
+        if (a->pane_drag != nullptr) {
+            const te_pane *f = a->pane_drag;
+            ui_rect(&painter, TE_LAYER_OVERLAY, (float)f->x, (float)f->y, (float)f->w, (float)f->h, 0x000000, 0.25f);
+            const te_pane *d = a->pane_drop;
+            if (d != nullptr && d != f) {
+                ui_rect(&painter, TE_LAYER_OVERLAY, (float)d->x, (float)d->y, (float)d->w, (float)d->h, uc.accent,
+                        0.15f);
+                for (int k = 0; k < 2; k++) {   /* a 2-pixel accent outline */
+                    ui_frame(&painter, TE_LAYER_OVERLAY, (float)(d->x + k), (float)(d->y + k), (float)(d->w - 2 * k),
+                             (float)(d->h - 2 * k), uc.accent);
+                }
+            }
         }
         /* The tab bar's menu and question float over everything, the sidebar included. */
         menu_draw(&a->tb.menu, &painter, &uc);
@@ -2919,6 +3175,7 @@ static void app_destroy(app *a)
         if (a->plat != nullptr) {
             plat_unwatch_fd(a->plat, all[i]->tag);
         }
+        drop_pane_font(a, all[i]);
         pane_destroy(&all[i]);
     }
     for (size_t i = 0; i < MAX_PANES; i++) {
@@ -3177,7 +3434,7 @@ int main(int argc, char **argv)
     a.width += (int)sidebar_width(&a.sb);   /* the terminal keeps its configured size */
     plat_set_size_px(a.plat, a.width, a.height);
 
-    te_pane *first = spawn_pane(&a, a.cli.workdir, a.cli.exec_argv);
+    te_pane *first = spawn_pane(&a, a.cli.workdir, a.cli.exec_argv, OPEN_TAB);
     if (first == nullptr) {
         goto out;
     }

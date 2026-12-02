@@ -45,6 +45,8 @@ typedef struct te_frame {
     uint32_t anim_key;               /* identifies the pane whose cursor is animated */
     uint64_t now_ms;
     bool  scrollbar_active;          /* hovered or dragged: show it even at the bottom */
+    int   shift_x;                   /* pixels the cells move left (a terminal wider than the pane) */
+    te_font *font;                   /* this pane's own font (zoomed), or nullptr for the renderer's */
 } te_frame;
 
 /* Window decorations drawn after all panes. */
@@ -77,6 +79,8 @@ typedef struct te_renderer te_renderer;
 void renderer_destroy(te_renderer **r);
 /* Switch to a new font (zoom, DPI change). The renderer does not own the font. */
 void renderer_set_font(te_renderer *r, te_font *font);
+/* Call before destroying a pane's own font: drops any glyphs cached for it. */
+void renderer_forget_font(te_renderer *r, const te_font *font);
 /* Font for the sidebar, menus and dialogs, which do not zoom with the terminal.
  * nullptr: use the terminal font. The renderer does not own it. */
 void renderer_set_ui_font(te_renderer *r, te_font *font);

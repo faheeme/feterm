@@ -52,6 +52,12 @@ static const char *const action_names[TE_ACT_COUNT] = {
     [TE_ACT_RENAME_TAB] = "rename_tab",
     [TE_ACT_MOVE_TAB_LEFT] = "move_tab_left",
     [TE_ACT_MOVE_TAB_RIGHT] = "move_tab_right",
+    [TE_ACT_SWAP_NEXT_PANE] = "swap_next_pane",
+    [TE_ACT_SWAP_PREV_PANE] = "swap_prev_pane",
+    [TE_ACT_MOVE_PANE_LEFT] = "move_pane_left",
+    [TE_ACT_MOVE_PANE_RIGHT] = "move_pane_right",
+    [TE_ACT_MOVE_PANE_UP] = "move_pane_up",
+    [TE_ACT_MOVE_PANE_DOWN] = "move_pane_down",
 };
 
 typedef struct key_name {
@@ -146,6 +152,12 @@ void keymap_defaults(te_keymap *m)
     bind(m, TE_ACT_CLONE_TAB, 0, TE_KEY_CHAR, 't', co);
     bind(m, TE_ACT_CLONE_SPLIT_RIGHT, 0, TE_KEY_CHAR, 'd', co);
     bind(m, TE_ACT_CLONE_SPLIT_DOWN, 0, TE_KEY_CHAR, 'd', co | TE_MOD_SHIFT);
+    bind(m, TE_ACT_SWAP_NEXT_PANE, 0, TE_KEY_CHAR, ']', co);
+    bind(m, TE_ACT_SWAP_PREV_PANE, 0, TE_KEY_CHAR, '[', co);
+    bind(m, TE_ACT_MOVE_PANE_LEFT, 0, TE_KEY_LEFT, 0, cc | TE_MOD_SHIFT);
+    bind(m, TE_ACT_MOVE_PANE_RIGHT, 0, TE_KEY_RIGHT, 0, cc | TE_MOD_SHIFT);
+    bind(m, TE_ACT_MOVE_PANE_UP, 0, TE_KEY_UP, 0, cc | TE_MOD_SHIFT);
+    bind(m, TE_ACT_MOVE_PANE_DOWN, 0, TE_KEY_DOWN, 0, cc | TE_MOD_SHIFT);
 }
 #else
 void keymap_defaults(te_keymap *m)
@@ -159,6 +171,8 @@ void keymap_defaults(te_keymap *m)
     bind(m, TE_ACT_ZOOM_IN, 1, TE_KEY_CHAR, '+', cs);
     bind(m, TE_ACT_ZOOM_OUT, 0, TE_KEY_CHAR, '-', cs);
     bind(m, TE_ACT_ZOOM_RESET, 0, TE_KEY_CHAR, '0', cs);
+    /* Windows keeps Ctrl+Shift+0 for switching keyboard layouts, so it often never arrives. */
+    bind(m, TE_ACT_ZOOM_RESET, 1, TE_KEY_CHAR, '0', TE_MOD_CTRL);
     bind(m, TE_ACT_SCROLL_PAGE_UP, 0, TE_KEY_PAGE_UP, 0, TE_MOD_SHIFT);
     bind(m, TE_ACT_SCROLL_PAGE_DOWN, 0, TE_KEY_PAGE_DOWN, 0, TE_MOD_SHIFT);
     bind(m, TE_ACT_SCROLL_LINE_UP, 0, TE_KEY_UP, 0, cs);
@@ -200,6 +214,12 @@ void keymap_defaults(te_keymap *m)
     bind(m, TE_ACT_CLONE_TAB, 0, TE_KEY_CHAR, 't', cs | TE_MOD_ALT);
     bind(m, TE_ACT_CLONE_SPLIT_RIGHT, 0, TE_KEY_CHAR, 'e', cs | TE_MOD_ALT);
     bind(m, TE_ACT_CLONE_SPLIT_DOWN, 0, TE_KEY_CHAR, 'o', cs | TE_MOD_ALT);
+    bind(m, TE_ACT_SWAP_NEXT_PANE, 0, TE_KEY_CHAR, ']', cs | TE_MOD_ALT);
+    bind(m, TE_ACT_SWAP_PREV_PANE, 0, TE_KEY_CHAR, '[', cs | TE_MOD_ALT);
+    bind(m, TE_ACT_MOVE_PANE_LEFT, 0, TE_KEY_LEFT, 0, TE_MOD_ALT | TE_MOD_SHIFT);
+    bind(m, TE_ACT_MOVE_PANE_RIGHT, 0, TE_KEY_RIGHT, 0, TE_MOD_ALT | TE_MOD_SHIFT);
+    bind(m, TE_ACT_MOVE_PANE_UP, 0, TE_KEY_UP, 0, TE_MOD_ALT | TE_MOD_SHIFT);
+    bind(m, TE_ACT_MOVE_PANE_DOWN, 0, TE_KEY_DOWN, 0, TE_MOD_ALT | TE_MOD_SHIFT);
     /* Move the active tab, as in GNOME Terminal. rename_tab has no default key. */
     bind(m, TE_ACT_MOVE_TAB_LEFT, 0, TE_KEY_PAGE_UP, 0, cs);
     bind(m, TE_ACT_MOVE_TAB_RIGHT, 0, TE_KEY_PAGE_DOWN, 0, cs);

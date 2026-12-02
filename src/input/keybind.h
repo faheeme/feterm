@@ -56,6 +56,12 @@ typedef enum te_action {
     TE_ACT_RENAME_TAB,              /* edit the active tab's name in place */
     TE_ACT_MOVE_TAB_LEFT,
     TE_ACT_MOVE_TAB_RIGHT,
+    TE_ACT_SWAP_NEXT_PANE,          /* the focused pane trades places with the next one */
+    TE_ACT_SWAP_PREV_PANE,
+    TE_ACT_MOVE_PANE_LEFT,          /* ...with its neighbour on that side */
+    TE_ACT_MOVE_PANE_RIGHT,
+    TE_ACT_MOVE_PANE_UP,
+    TE_ACT_MOVE_PANE_DOWN,
     TE_ACT_COUNT,
 } te_action;
 

@@ -492,6 +492,11 @@ te_err session_parse_kv(te_session *s, const char *section, const char *key, con
             s->share_conn = b;
             return TE_OK;
         }
+        if (strcmp(key, "fixed_width") == 0) {
+            if (!str_to_bool(value, &b)) return TE_ERR_PARSE;
+            s->fixed_width = b;
+            return TE_OK;
+        }
         if (strcmp(key, "forward_agent") == 0) {
             if (!str_to_bool(value, &b)) return TE_ERR_PARSE;
             s->forward_agent = b;
@@ -560,6 +565,7 @@ te_err session_serialize(const te_session *s, char *out, size_t outsz)
             rc = put(out, outsz, "port", num);
         }
         if (rc == TE_OK) rc = put(out, outsz, "user", s->user);
+        if (rc == TE_OK && s->fixed_width) rc = put(out, outsz, "fixed_width", "true");
         if (rc == TE_OK && s->type == TE_SESS_SSH) {
             rc = put(out, outsz, "identity_file", s->identity);
             if (rc == TE_OK) rc = put(out, outsz, "jump_host", s->jump);

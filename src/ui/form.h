@@ -15,7 +15,7 @@
 #include "platform/platform.h"
 #include "ui/paint.h"
 
-#define TE_FORM_MAX_FIELDS 24
+#define TE_FORM_MAX_FIELDS 28
 #define TE_FORM_VALUE_MAX  1024
 
 typedef enum { TE_FIELD_TEXT, TE_FIELD_NUMBER, TE_FIELD_CHOICE, TE_FIELD_CHECK, TE_FIELD_SECRET } te_field_kind;

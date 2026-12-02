@@ -950,6 +950,60 @@ static void test_reflow(void)
     term_destroy(&t);
 }
 
+/* A line editor saves the cursor after its prompt (ESC 7) and redraws from there
+ * (ESC 8, ESC [J). After a resize the saved spot must still be after the prompt,
+ * or the redraw lands mid-line (the FortiGate CLI on Up after a window resize). */
+static void redraw_after_resize(uint16_t c0, uint16_t r0, uint16_t c1, uint16_t r1, int history)
+{
+    te_term *t = mk_term(c0, r0, 100);
+    if (t == nullptr) return;
+    for (int i = 0; i < history; i++) {
+        feed(t, "FGT # \r\n");
+    }
+    feed(t, "FGT # \x1b" "7diagnose debug flow filter clear");   /* 33 chars: wraps below 33 columns */
+    CHECK(term_resize(t, c1, r1) == TE_OK);
+    feed(t, "\x1b" "8\x1b[Jshow");
+    uint16_t x = 0, y = 0;
+    term_cursor(t, &x, &y);
+    char buf[128];
+    abs_text(t, term_view_abs(t, y), buf, sizeof buf);
+    CHECK(strcmp(buf, "FGT # show") == 0);
+    CHECK(x == 10);
+    if (y + 1u < r1) {
+        abs_text(t, term_view_abs(t, (uint16_t)(y + 1)), buf, sizeof buf);
+        CHECK(buf[0] == '\0');                              /* the old wrapped tail is gone */
+    }
+    term_destroy(&t);
+}
+
+static void test_reflow_saved_cursor(void)
+{
+    /* The input must not scroll the screen after ESC 7 (DECSC saves a screen position,
+     * so a scroll would make it stale in any terminal); at the bottom row it fits in 40. */
+    redraw_after_resize(20, 5, 40, 5, 2);    /* widen: the input line unwraps */
+    redraw_after_resize(20, 5, 12, 5, 2);    /* narrow: it wraps more */
+    redraw_after_resize(20, 5, 20, 3, 2);    /* shorter only: top rows scroll away */
+    redraw_after_resize(40, 5, 20, 8, 10);   /* narrow + taller, history in the scrollback */
+    redraw_after_resize(40, 5, 20, 3, 10);   /* narrow + shorter */
+    redraw_after_resize(40, 5, 60, 5, 10);   /* widen at the bottom row */
+    redraw_after_resize(40, 5, 40, 9, 10);   /* taller only */
+
+    /* The alternate screen keeps its own saved cursor; the main cursor still follows its text. */
+    te_term *t = mk_term(10, 4, 50);
+    if (t != nullptr) {
+        feed(t, "abcdefghijKLM\x1b[?1049h\x1b[2;3H\x1b" "7");
+        CHECK(term_resize(t, 20, 4) == TE_OK);
+        feed(t, "\x1b" "8");
+        uint16_t x = 0, y = 0;
+        term_cursor(t, &x, &y);
+        CHECK(x == 2 && y == 1);
+        feed(t, "\x1b[?1049l");
+        term_cursor(t, &x, &y);
+        CHECK(x == 13 && y == 0);                           /* after "abcdefghijKLM", unwrapped */
+        term_destroy(&t);
+    }
+}
+
 static void test_osc8_and_abs(void)
 {
     te_term *t = mk_term(40, 3, 50);
@@ -1244,6 +1298,10 @@ static void test_keymap(void)
     CHECK(keymap_describe(&k, TE_ACT_CLOSE_PANE, d, sizeof d) == TE_OK && strcmp(d, "Cmd+W") == 0);
     CHECK(keymap_describe(&k, TE_ACT_QUICK_CONNECT, d, sizeof d) == TE_OK && strcmp(d, "Shift+Cmd+N") == 0);
     CHECK(keymap_describe(&k, TE_ACT_PASTE_PRIMARY, d, sizeof d) == TE_ERR_NOTFOUND && d[0] == '\0');
+    CHECK(keymap_lookup(&k, TE_KEY_CHAR, ']', cmd | TE_MOD_ALT) == TE_ACT_SWAP_NEXT_PANE);
+    CHECK(keymap_lookup(&k, TE_KEY_CHAR, '[', cmd | TE_MOD_ALT) == TE_ACT_SWAP_PREV_PANE);
+    CHECK(keymap_lookup(&k, TE_KEY_LEFT, 0, cmd | TE_MOD_CTRL | TE_MOD_SHIFT) == TE_ACT_MOVE_PANE_LEFT);
+    CHECK(keymap_lookup(&k, TE_KEY_DOWN, 0, cmd | TE_MOD_CTRL | TE_MOD_SHIFT) == TE_ACT_MOVE_PANE_DOWN);
 #else
     CHECK(keymap_lookup(&k, TE_KEY_CHAR, 'c', cs) == TE_ACT_COPY);
     CHECK(keymap_lookup(&k, TE_KEY_CHAR, 'C', cs) == TE_ACT_COPY);
@@ -1257,6 +1315,13 @@ static void test_keymap(void)
     CHECK(keymap_lookup(&k, TE_KEY_CHAR, 'o', cs | TE_MOD_ALT) == TE_ACT_CLONE_SPLIT_DOWN);
     CHECK(keymap_lookup(&k, TE_KEY_CHAR, 'i', cs) == TE_ACT_NONE);   /* reserved: send input to all panes */
     CHECK(keymap_describe(&k, TE_ACT_CLONE_SPLIT_DOWN, d, sizeof d) == TE_OK && strcmp(d, "Ctrl+Alt+Shift+O") == 0);
+    CHECK(keymap_lookup(&k, TE_KEY_CHAR, ']', cs | TE_MOD_ALT) == TE_ACT_SWAP_NEXT_PANE);
+    CHECK(keymap_lookup(&k, TE_KEY_CHAR, '[', cs | TE_MOD_ALT) == TE_ACT_SWAP_PREV_PANE);
+    CHECK(keymap_lookup(&k, TE_KEY_CHAR, ']', cs) == TE_ACT_FOCUS_NEXT_PANE);   /* unchanged */
+    CHECK(keymap_lookup(&k, TE_KEY_LEFT, 0, TE_MOD_ALT | TE_MOD_SHIFT) == TE_ACT_MOVE_PANE_LEFT);
+    CHECK(keymap_lookup(&k, TE_KEY_UP, 0, TE_MOD_ALT | TE_MOD_SHIFT) == TE_ACT_MOVE_PANE_UP);
+    CHECK(keymap_lookup(&k, TE_KEY_LEFT, 0, cs | TE_MOD_ALT) == TE_ACT_RESIZE_LEFT);   /* unchanged */
+    CHECK(keymap_describe(&k, TE_ACT_MOVE_PANE_RIGHT, d, sizeof d) == TE_OK && strcmp(d, "Alt+Shift+Right") == 0);
 #endif
     /* No two default shortcuts are the same key. */
     {
@@ -1457,6 +1522,99 @@ static void test_layout(void)
     layout_destroy(&l);
 }
 
+/* layout_split_rect predicts exactly what the next split + compute gives the new pane,
+ * so a new pane's program starts at its final size (odd sizes, dragged ratios, zoom). */
+static void test_layout_split_rect(void)
+{
+    char d[20];
+    struct te_pane *p[20];
+    for (int i = 0; i < 20; i++) p[i] = (struct te_pane *)(void *)&d[i];
+    te_layout l;
+    layout_init(&l, 3);
+    int r[4] = { 0 };
+    CHECK(!layout_split_rect(&l, true, r));                               /* no tab yet */
+    CHECK(layout_add_tab(&l, p[0]) == TE_OK);
+    layout_compute(&l, 7, 31, 1001, 777);
+    for (int i = 1; i < 12; i++) {
+        bool right = (i % 3) != 0;
+        if (i == 5) {
+            layout_set_focus(&l, p[1]);
+            (void)layout_resize(&l, 1, 0, 0.13f);                         /* an uneven ratio above */
+            layout_compute(&l, 7, 31, 1001, 777);
+        }
+        if (i == 8) {
+            layout_toggle_zoom(&l);                                       /* split while zoomed */
+            layout_compute(&l, 7, 31, 1001, 777);
+        }
+        int want[4] = { 0 };
+        CHECK(layout_split_rect(&l, right, want));
+        CHECK(layout_split(&l, p[i], right) == TE_OK);
+        layout_compute(&l, 7, 31, 1001, 777);
+        int got[4] = { 0 };
+        CHECK(layout_pane_rect(&l, p[i], got));
+        CHECK(memcmp(want, got, sizeof want) == 0);
+    }
+    layout_destroy(&l);
+}
+
+/* Swapping keeps the splits and moves the panes; neighbors follow the geometry. */
+/* A fixed-width terminal wider than its pane scrolls sideways just enough to show the cursor. */
+static void test_col_offset(void)
+{
+    CHECK(layout_col_offset(80, 100, 5, 70, true) == 0);                  /* fits: no scrolling */
+    CHECK(layout_col_offset(80, 0, 5, 70, true) == 0);
+    CHECK(layout_col_offset(120, 80, 0, 10, true) == 0);                  /* cursor in view */
+    CHECK(layout_col_offset(120, 80, 0, 80, true) == 1);                  /* one past the edge */
+    CHECK(layout_col_offset(120, 80, 0, 119, true) == 40);                /* last column */
+    CHECK(layout_col_offset(120, 80, 40, 30, true) == 30);                /* back left */
+    CHECK(layout_col_offset(120, 80, 40, 0, true) == 0);                  /* new line: start */
+    CHECK(layout_col_offset(120, 80, 25, 0, false) == 25);                /* scrolled back: stays */
+    CHECK(layout_col_offset(120, 80, 70, 0, false) == 40);                /* clamped to the end */
+    CHECK(layout_col_offset(120, 80, 0, 500, true) == 40);                /* cursor out of range */
+}
+
+static void test_layout_swap(void)
+{
+    char d[8];
+    struct te_pane *p[8];
+    for (int i = 0; i < 8; i++) p[i] = (struct te_pane *)(void *)&d[i];
+    te_layout l;
+    layout_init(&l, 2);
+    CHECK(layout_add_tab(&l, p[0]) == TE_OK);
+    layout_compute(&l, 0, 0, 1002, 802);
+    CHECK(layout_neighbor(&l, p[0], 1, 0) == nullptr);                    /* alone */
+    CHECK(layout_swap_target(&l, p[0], 1) == nullptr);
+    CHECK(layout_split(&l, p[1], true) == TE_OK);                         /* p0 | p1 */
+    CHECK(layout_split(&l, p[2], false) == TE_OK);                        /* p0 | (p1 / p2) */
+    layout_set_focus(&l, p[0]);
+    CHECK(layout_split(&l, p[3], false) == TE_OK);                        /* (p0 / p3) | (p1 / p2) */
+    layout_compute(&l, 0, 0, 1002, 802);
+    CHECK(layout_neighbor(&l, p[0], 1, 0) == p[1]);
+    CHECK(layout_neighbor(&l, p[3], 1, 0) == p[2]);
+    CHECK(layout_neighbor(&l, p[0], 0, 1) == p[3]);
+    CHECK(layout_neighbor(&l, p[2], 0, -1) == p[1]);
+    CHECK(layout_neighbor(&l, p[2], -1, 0) == p[3]);
+    CHECK(layout_neighbor(&l, p[0], -1, 0) == nullptr);                   /* left edge */
+    CHECK(layout_neighbor(&l, p[0], 1, 1) == nullptr);                    /* not a direction */
+    CHECK(layout_swap_target(&l, p[0], 1) == p[3] && layout_swap_target(&l, p[0], -1) == p[2]);
+
+    int before[4], after[4];
+    CHECK(layout_pane_rect(&l, p[0], before));
+    te_node *root = l.tabs[0].root;
+    float ratio = root->ratio;
+    layout_toggle_zoom(&l);
+    CHECK(layout_swap_panes(&l, p[0], p[2]));
+    CHECK(!l.tabs[0].zoomed && l.tabs[0].root == root && root->ratio == ratio);
+    layout_compute(&l, 0, 0, 1002, 802);
+    CHECK(layout_pane_rect(&l, p[2], after) && memcmp(before, after, sizeof before) == 0);
+    CHECK(layout_neighbor(&l, p[2], 1, 0) == p[1] && layout_neighbor(&l, p[0], -1, 0) == p[3]);
+    CHECK(!layout_swap_panes(&l, p[0], p[0]));
+
+    CHECK(layout_add_tab(&l, p[4]) == TE_OK);                              /* other tab */
+    CHECK(!layout_swap_panes(&l, p[0], p[4]));
+    layout_destroy(&l);
+}
+
 typedef struct { int n; float minx, miny, maxx, maxy, alpha; } box_acc;
 static void box_cb(void *u, float x, float y, float w, float h, float a)
 {
@@ -1602,15 +1760,19 @@ static void test_tab_menu(void)
     CHECK(n > 0 && n <= TE_MENU_MAX_ITEMS);
     CHECK(it[menu_find(it, n, TE_TB_RENAME)].enabled);
     CHECK(!it[menu_find(it, n, TE_TB_RESET_NAME)].enabled);               /* nothing to reset */
-    CHECK(menu_find(it, n, TE_TB_RECONNECT) < 0);                           /* only when a session is down */
+    CHECK(menu_find(it, n, TE_TB_RECONNECT) < 0);                           /* only for saved sessions */
     CHECK(!it[menu_find(it, n, TE_TB_MOVE_LEFT)].enabled && !it[menu_find(it, n, TE_TB_MOVE_RIGHT)].enabled);
     CHECK(!it[menu_find(it, n, TE_TB_CLOSE_OTHERS)].enabled && !it[menu_find(it, n, TE_TB_CLOSE_RIGHT)].enabled);
     CHECK(it[menu_find(it, n, TE_TB_CLOSE)].enabled && it[menu_find(it, n, TE_TB_CLOSE)].danger);
     CHECK(it[menu_find(it, n, TE_TB_SPLIT_RIGHT)].hint[0] != '\0');        /* shows the clone-split key */
 
-    ctx = (te_tabbar_menu_ctx){ .tab = 1, .ntabs = 3, .named = true, .can_reconnect = true, .keys = nullptr };
+    ctx = (te_tabbar_menu_ctx){ .tab = 1, .ntabs = 3, .named = true, .sessions = 1, .keys = nullptr };
     n = tabbar_menu_items(&ctx, it, TE_ARRAY_LEN(it));
     CHECK(it[menu_find(it, n, TE_TB_RESET_NAME)].enabled && menu_find(it, n, TE_TB_RECONNECT) >= 0);
+    CHECK(strcmp(it[menu_find(it, n, TE_TB_RECONNECT)].label, "Reconnect") == 0);
+    ctx.sessions = 2;
+    n = tabbar_menu_items(&ctx, it, TE_ARRAY_LEN(it));
+    CHECK(strcmp(it[menu_find(it, n, TE_TB_RECONNECT)].label, "Reconnect all") == 0);
     CHECK(it[menu_find(it, n, TE_TB_MOVE_LEFT)].enabled && it[menu_find(it, n, TE_TB_MOVE_RIGHT)].enabled);
     CHECK(it[menu_find(it, n, TE_TB_CLOSE_OTHERS)].enabled && it[menu_find(it, n, TE_TB_CLOSE_RIGHT)].enabled);
     CHECK(it[menu_find(it, n, TE_TB_SPLIT_RIGHT)].hint[0] == '\0');        /* no keymap: no hints */
@@ -1620,6 +1782,31 @@ static void test_tab_menu(void)
     ctx.tab = 3;                                                            /* no such tab */
     CHECK(tabbar_menu_items(&ctx, it, TE_ARRAY_LEN(it)) == 0);
     CHECK(tabbar_menu_items(&ctx, it, 4) == 0);                             /* too small a buffer */
+}
+
+static void test_pane_menu(void)
+{
+    te_keymap km;
+    keymap_defaults(&km);
+    te_menu_item it[TE_MENU_MAX_ITEMS];
+    te_pane_menu_ctx ctx = { .keys = &km };                                 /* a pane alone in its tab */
+    size_t n = tabbar_pane_menu_items(&ctx, it, TE_ARRAY_LEN(it));
+    CHECK(n > 0 && n <= TE_MENU_MAX_ITEMS);
+    CHECK(!it[menu_find(it, n, TE_PM_MOVE_LEFT)].enabled && !it[menu_find(it, n, TE_PM_MOVE_DOWN)].enabled);
+    CHECK(!it[menu_find(it, n, TE_PM_SWAP_NEXT)].enabled && !it[menu_find(it, n, TE_PM_ZOOM)].enabled);
+    CHECK(it[menu_find(it, n, TE_PM_SPLIT_RIGHT)].enabled && it[menu_find(it, n, TE_PM_CLOSE)].danger);
+    CHECK(it[menu_find(it, n, TE_PM_MOVE_LEFT)].hint[0] != '\0');         /* shows the move key */
+    CHECK(menu_find(it, n, TE_PM_RECONNECT) < 0);                          /* a plain shell */
+
+    ctx = (te_pane_menu_ctx){ .right = true, .up = true, .others = true, .zoomed = true, .session = true };
+    n = tabbar_pane_menu_items(&ctx, it, TE_ARRAY_LEN(it));
+    CHECK(it[menu_find(it, n, TE_PM_RECONNECT)].enabled);
+    CHECK(!it[menu_find(it, n, TE_PM_MOVE_LEFT)].enabled && it[menu_find(it, n, TE_PM_MOVE_RIGHT)].enabled);
+    CHECK(it[menu_find(it, n, TE_PM_MOVE_UP)].enabled && !it[menu_find(it, n, TE_PM_MOVE_DOWN)].enabled);
+    CHECK(it[menu_find(it, n, TE_PM_SWAP_PREV)].enabled);
+    CHECK(strcmp(it[menu_find(it, n, TE_PM_ZOOM)].label, "Unzoom pane") == 0);
+    CHECK(it[menu_find(it, n, TE_PM_MOVE_RIGHT)].hint[0] == '\0');        /* no keymap: no hints */
+    CHECK(tabbar_pane_menu_items(&ctx, it, 4) == 0);
 }
 
 static void test_tab_rename(void)
@@ -1851,6 +2038,7 @@ int main(void)
 #endif
     test_click();
     test_reflow();
+    test_reflow_saved_cursor();
     test_osc8_and_abs();
     test_selection();
     test_scrollbar();
@@ -1861,10 +2049,14 @@ int main(void)
     test_kitty_keyboard();
     test_notifications();
     test_layout();
+    test_layout_split_rect();
+    test_layout_swap();
+    test_col_offset();
     test_tab_move();
     test_winshell();
     test_window_title();
     test_tab_menu();
+    test_pane_menu();
     test_tab_rename();
     test_pager_prompt();
     test_boxdraw();

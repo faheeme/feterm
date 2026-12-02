@@ -66,8 +66,27 @@ void layout_toggle_zoom(te_layout *l);
 /* Move the nearest divider of the matching orientation by step (fraction of the split). */
 bool layout_resize(te_layout *l, int dx, int dy, float step);
 
+/* Swap two panes of the same tab: the splits stay, the panes trade places (and sizes).
+ * Unzooms that tab. False when they are not in one tab. */
+bool layout_swap_panes(te_layout *l, struct te_pane *a, struct te_pane *b);
+/* The pane after (dir > 0) or before p in its tab's order; nullptr when p is alone. */
+struct te_pane *layout_swap_target(const te_layout *l, const struct te_pane *p, int dir);
+/* The pane next to p on that side (dx or dy is -1/+1, the other 0); nullptr at the edge.
+ * Uses the split geometry, so it works while zoomed; needs a layout_compute first. */
+struct te_pane *layout_neighbor(const te_layout *l, const struct te_pane *p, int dx, int dy);
+
+/* First column to show of a terminal `cols` wide in a pane showing `view` columns: the
+ * current offset `off`, moved just enough to bring column `cursor` into view when
+ * `follow`, and never past the end. 0 when everything fits. */
+uint16_t layout_col_offset(uint16_t cols, uint16_t view, uint16_t off, uint16_t cursor, bool follow);
+
 /* Compute rectangles for every pane in every tab within the given area. */
 void layout_compute(te_layout *l, int x, int y, int w, int h);
+
+/* The rectangle a pane would get from layout_split(l, p, side_by_side) once the layout
+ * is computed again over the same area, so it can start at its final size. False
+ * without a focused pane. */
+[[nodiscard]] bool layout_split_rect(const te_layout *l, bool side_by_side, int r[4]);
 
 /* Rectangle (x, y, w, h) computed for pane p. False if p is not in the layout. */
 [[nodiscard]] bool layout_pane_rect(const te_layout *l, const struct te_pane *p, int r[4]);

@@ -1,5 +1,6 @@
 #include "app/layout.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "util/mem.h"
@@ -340,6 +341,203 @@ static void compute_node(te_node *n, int x, int y, int w, int h, int div)
         compute_node(n->a, x, y, w, ah, div);
         compute_node(n->b, x, y + ah + div, w, h - ah - div, div);
     }
+}
+
+/* A node's rectangle as compute_node gives it, ignoring zoom (which only moves leaves). */
+static void node_rect(const te_node *n, int div, int r[4])
+{
+    if (n->parent == nullptr) {
+        r[0] = n->x;
+        r[1] = n->y;
+        r[2] = n->w;
+        r[3] = n->h;
+        return;
+    }
+    const te_node *pn = n->parent;
+    node_rect(pn, div, r);
+    if (pn->side_by_side) {
+        int aw = (int)((float)(r[2] - div) * pn->ratio);
+        if (n == pn->a) {
+            r[2] = aw;
+        } else {
+            r[0] += aw + div;
+            r[2] = r[2] - aw - div;
+        }
+    } else {
+        int ah = (int)((float)(r[3] - div) * pn->ratio);
+        if (n == pn->a) {
+            r[3] = ah;
+        } else {
+            r[1] += ah + div;
+            r[3] = r[3] - ah - div;
+        }
+    }
+    r[2] = r[2] > 0 ? r[2] : 0;
+    r[3] = r[3] > 0 ? r[3] : 0;
+}
+
+bool layout_split_rect(const te_layout *l, bool side_by_side, int r[4])
+{
+    if (l->ntabs == 0) {
+        return false;
+    }
+    const te_tab *t = &l->tabs[l->active];
+    const te_node *leaf = find_leaf(t->root, t->focus);
+    if (leaf == nullptr) {
+        return false;
+    }
+    int f[4] = { 0 };
+    node_rect(leaf, l->divider, f);
+    /* The same arithmetic as compute_node for a fresh 0.5 split; the new pane is b. */
+    if (side_by_side) {
+        int aw = (int)((float)(f[2] - l->divider) * 0.5f);
+        r[0] = f[0] + aw + l->divider;
+        r[1] = f[1];
+        r[2] = f[2] - aw - l->divider;
+        r[3] = f[3];
+    } else {
+        int ah = (int)((float)(f[3] - l->divider) * 0.5f);
+        r[0] = f[0];
+        r[1] = f[1] + ah + l->divider;
+        r[2] = f[2];
+        r[3] = f[3] - ah - l->divider;
+    }
+    r[2] = r[2] > 0 ? r[2] : 0;
+    r[3] = r[3] > 0 ? r[3] : 0;
+    return true;
+}
+
+bool layout_swap_panes(te_layout *l, struct te_pane *a, struct te_pane *b)
+{
+    if (l == nullptr || a == nullptr || b == nullptr || a == b) {
+        return false;
+    }
+    int ti = layout_tab_of(l, a);
+    if (ti < 0 || ti != layout_tab_of(l, b)) {
+        return false;   /* panes only trade places within one tab */
+    }
+    te_tab *t = &l->tabs[ti];
+    te_node *na = find_leaf(t->root, a);
+    te_node *nb = find_leaf(t->root, b);
+    if (na == nullptr || nb == nullptr) {
+        return false;
+    }
+    /* Only the panes move: the splits and their ratios stay where they are. */
+    na->pane = b;
+    nb->pane = a;
+    t->zoomed = false;
+    return true;
+}
+
+struct te_pane *layout_swap_target(const te_layout *l, const struct te_pane *p, int dir)
+{
+    int ti = layout_tab_of(l, p);
+    if (ti < 0 || dir == 0) {
+        return nullptr;
+    }
+    struct te_pane *list[TE_MAX_PANES_PER_TAB] = { 0 };
+    size_t n = layout_tab_panes(&l->tabs[ti], list, TE_ARRAY_LEN(list));
+    for (size_t i = 0; i < n && n > 1; i++) {
+        if (list[i] == p) {
+            return list[dir > 0 ? (i + 1) % n : (i + n - 1) % n];
+        }
+    }
+    return nullptr;
+}
+
+static int overlap(int a0, int a1, int b0, int b1)
+{
+    int lo = a0 > b0 ? a0 : b0;
+    int hi = a1 < b1 ? a1 : b1;
+    return hi - lo;
+}
+
+/* Leaves of n with their (unzoomed) rectangles. */
+static size_t collect_leaves(const te_node *n, int div, const te_node **out, int (*rects)[4], size_t max, size_t k)
+{
+    if (n == nullptr || k >= max) {
+        return k;
+    }
+    if (n->a == nullptr) {
+        out[k] = n;
+        node_rect(n, div, rects[k]);
+        return k + 1;
+    }
+    k = collect_leaves(n->a, div, out, rects, max, k);
+    return collect_leaves(n->b, div, out, rects, max, k);
+}
+
+struct te_pane *layout_neighbor(const te_layout *l, const struct te_pane *p, int dx, int dy)
+{
+    int ti = layout_tab_of(l, p);
+    if (ti < 0 || (dx == 0) == (dy == 0)) {
+        return nullptr;
+    }
+    const te_node *leaves[TE_MAX_PANES_PER_TAB] = { 0 };
+    int rects[TE_MAX_PANES_PER_TAB][4] = { { 0 } };
+    size_t n = collect_leaves(l->tabs[ti].root, l->divider, leaves, rects, TE_ARRAY_LEN(leaves), 0);
+    const int *pr = nullptr;
+    for (size_t i = 0; i < n; i++) {
+        if (leaves[i]->pane == p) {
+            pr = rects[i];
+        }
+    }
+    if (pr == nullptr) {
+        return nullptr;
+    }
+    /* The nearest pane past that edge that shares some of it; ties go to the larger
+     * shared length, then to the one closest to the pane's middle. */
+    struct te_pane *best = nullptr;
+    int best_gap = 0;
+    int best_ov = 0;
+    int best_mid = 0;
+    for (size_t i = 0; i < n; i++) {
+        const int *q = rects[i];
+        if (leaves[i]->pane == p) {
+            continue;
+        }
+        int gap = 0;
+        int ov = 0;
+        int mid = 0;
+        if (dx != 0) {
+            gap = dx > 0 ? q[0] - (pr[0] + pr[2]) : pr[0] - (q[0] + q[2]);
+            ov = overlap(pr[1], pr[1] + pr[3], q[1], q[1] + q[3]);
+            mid = abs((q[1] + q[3] / 2) - (pr[1] + pr[3] / 2));
+        } else {
+            gap = dy > 0 ? q[1] - (pr[1] + pr[3]) : pr[1] - (q[1] + q[3]);
+            ov = overlap(pr[0], pr[0] + pr[2], q[0], q[0] + q[2]);
+            mid = abs((q[0] + q[2] / 2) - (pr[0] + pr[2] / 2));
+        }
+        if (gap < 0 || ov <= 0) {
+            continue;
+        }
+        if (best == nullptr || gap < best_gap || (gap == best_gap && (ov > best_ov || (ov == best_ov && mid < best_mid)))) {
+            best = leaves[i]->pane;
+            best_gap = gap;
+            best_ov = ov;
+            best_mid = mid;
+        }
+    }
+    return best;
+}
+
+uint16_t layout_col_offset(uint16_t cols, uint16_t view, uint16_t off, uint16_t cursor, bool follow)
+{
+    if (view == 0 || cols <= view) {
+        return 0;
+    }
+    uint16_t max = (uint16_t)(cols - view);
+    if (off > max) {
+        off = max;
+    }
+    if (follow) {
+        if (cursor < off) {
+            off = cursor;
+        } else if ((uint32_t)cursor >= (uint32_t)off + view) {
+            off = (uint16_t)(cursor - view + 1u);
+        }
+    }
+    return off > max ? max : off;
 }
 
 void layout_compute(te_layout *l, int x, int y, int w, int h)

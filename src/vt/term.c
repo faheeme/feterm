@@ -2092,7 +2092,8 @@ const te_image *term_image_at(const te_term *t, size_t i)
 }
 
 /* Resize one grid in place. Lines that fall off the top go to scrollback (main screen). */
-static te_err grid_resize(te_term *t, te_grid *g, uint16_t cols, uint16_t rows, bool is_main, uint16_t *cursor_y)
+static te_err grid_resize(te_term *t, te_grid *g, uint16_t cols, uint16_t rows, bool is_main, uint16_t *cursor_y,
+                          uint16_t *saved_y)
 {
     te_cell blank = { 0 };
     uint16_t old_rows = g->rows;
@@ -2134,6 +2135,10 @@ static te_err grid_resize(te_term *t, te_grid *g, uint16_t cols, uint16_t rows, 
     g->lines = nl;
     g->rows = rows;
     *cursor_y = (uint16_t)(*cursor_y >= shift ? *cursor_y - shift : 0);
+    if (saved_y != nullptr) {
+        /* The saved cursor (DECSC) moves with its text; scrolled away it stays at the top. */
+        *saved_y = (uint16_t)(*saved_y >= shift ? *saved_y - shift : 0);
+    }
     return rc;
 }
 
@@ -2217,15 +2222,42 @@ static uint16_t rf_seg_len(const te_term *t, size_t k, size_t nsrc)
     return n;
 }
 
+/* A grid position carried through a reflow: the cursor, and the saved cursor (DECSC). */
+typedef struct rf_pt {
+    size_t   src;      /* source row (scrollback + grid) */
+    uint16_t x;        /* source column */
+    uint32_t off;      /* offset in its logical line; UINT32_MAX until that line is reached */
+    size_t   line;     /* output line it landed on */
+    uint16_t nx;       /* output column */
+    bool     set;
+} rf_pt;
+
+#define RF_CURSOR 0
+#define RF_SAVED  1
+
 /*
  * Rebuild the main grid and scrollback at `cols` columns. Everything new is
  * allocated before anything old is freed: on failure the terminal is unchanged
  * and TE_ERR_NOMEM is returned (the caller then resizes without reflow).
+ * svx/svy (optional) is the saved cursor: it follows its text like the cursor
+ * does, so a line editor that restores it (ESC 8) lands where it saved it.
  */
-static te_err reflow_main(te_term *t, uint16_t cols, uint16_t rows, uint16_t *cx, uint16_t *cy)
+static te_err reflow_main(te_term *t, uint16_t cols, uint16_t rows, uint16_t *cx, uint16_t *cy, uint16_t *svx,
+                          uint16_t *svy)
 {
     size_t nsrc_all = (size_t)t->sb_count + t->main.rows;
-    size_t cur_src = (size_t)t->sb_count + *cy;
+    rf_pt pt[2] = { { .src = (size_t)t->sb_count + *cy, .x = *cx, .off = UINT32_MAX } };
+    size_t npt = 1;
+    if (svx != nullptr && svy != nullptr) {
+        pt[RF_SAVED] = (rf_pt){ .src = (size_t)t->sb_count + *svy, .x = *svx, .off = UINT32_MAX };
+        npt = 2;
+    }
+    size_t cur_src = pt[RF_CURSOR].src;
+    for (size_t q = 1; q < npt; q++) {
+        if (pt[q].src > cur_src && pt[q].src < nsrc_all) {
+            cur_src = pt[q].src;   /* keep the rows down to the lower of the two */
+        }
+    }
     /* Ignore empty rows below both the cursor and the last text. */
     size_t limit = cur_src + 1;
     for (size_t i = nsrc_all; i > cur_src + 1; i--) {
@@ -2246,9 +2278,6 @@ static te_err reflow_main(te_term *t, uint16_t cols, uint16_t rows, uint16_t *cx
     rf_out o = { .lines = nullptr, .n = 0, .cap = 0, .cols = cols };
     /* Where each source row's first cell lands, so inline images follow their text. */
     size_t *rowmap = te_calloc(limit > 0 ? limit : 1, sizeof *rowmap);
-    size_t new_cy_line = 0;
-    uint16_t new_cx = 0;
-    bool cursor_set_flag = false;
 
     for (size_t i = 0; i < limit;) {
         /* Logical line: source lines i..j joined by soft wraps. */
@@ -2263,14 +2292,15 @@ static te_err reflow_main(te_term *t, uint16_t cols, uint16_t rows, uint16_t *cx
         dst->flags = (uint8_t)(rf_src(t, i)->flags & TE_LINE_PROMPT);
         uint16_t x = 0;
         uint32_t logical = 0;
-        uint32_t cursor_off = UINT32_MAX;
         uint32_t input_off = UINT32_MAX;
         uint32_t seg_start = 0;
         for (size_t k = i; k <= j; k++) {
             const te_line *src = rf_src(t, k);
             uint16_t len = rf_seg_len(t, k, limit);
-            if (k == cur_src) {
-                cursor_off = seg_start + *cx;
+            for (size_t q = 0; q < npt; q++) {
+                if (k == pt[q].src) {
+                    pt[q].off = seg_start + pt[q].x;
+                }
             }
             if (src->input_col != 0) {
                 input_off = seg_start + (uint32_t)(src->input_col - 1u);
@@ -2292,10 +2322,12 @@ static te_err reflow_main(te_term *t, uint16_t cols, uint16_t rows, uint16_t *cx
                 if (sx == 0 && rowmap != nullptr) {
                     rowmap[k] = o.n - 1;   /* the segment starts on a new output line */
                 }
-                if (logical == cursor_off) {
-                    new_cy_line = o.n - 1;
-                    new_cx = x;
-                    cursor_set_flag = true;
+                for (size_t q = 0; q < npt; q++) {
+                    if (!pt[q].set && logical == pt[q].off) {
+                        pt[q].line = o.n - 1;
+                        pt[q].nx = x;
+                        pt[q].set = true;
+                    }
                 }
                 if (logical == input_off) {
                     dst->input_col = (uint16_t)(x + 1u);
@@ -2305,28 +2337,40 @@ static te_err reflow_main(te_term *t, uint16_t cols, uint16_t rows, uint16_t *cx
             }
             seg_start += len;
         }
-        /* Cursor beyond the text (e.g. after typed spaces or on an empty line). */
-        if (cursor_off != UINT32_MAX && !cursor_set_flag) {
-            uint32_t extra = cursor_off - logical;
-            uint32_t pos = (uint32_t)x + extra;
-            while (pos >= cols) {
-                dst->flags |= TE_LINE_WRAPPED;
-                dst = rf_new_line(&o);
-                if (dst == nullptr) {
-                    goto fail;
-                }
-                pos -= cols;
+        /* Positions beyond the text (e.g. after typed spaces or on an empty line). The saved
+         * cursor goes first, onto the line the text ended on; only the real cursor may add
+         * lines to reach its column. */
+        for (size_t q = npt; q-- > 0;) {
+            if (pt[q].off == UINT32_MAX || pt[q].set) {
+                continue;
             }
-            new_cy_line = o.n - 1;
-            new_cx = (uint16_t)pos;
-            cursor_set_flag = true;
+            uint32_t pos = (uint32_t)x + (pt[q].off - logical);
+            if (q == RF_CURSOR) {
+                while (pos >= cols) {
+                    dst->flags |= TE_LINE_WRAPPED;
+                    dst = rf_new_line(&o);
+                    if (dst == nullptr) {
+                        goto fail;
+                    }
+                    pos -= cols;
+                }
+            } else if (pos >= cols) {
+                pos = (uint32_t)(cols - 1);
+            }
+            pt[q].line = o.n - 1;
+            pt[q].nx = (uint16_t)pos;
+            pt[q].set = true;
         }
         i = j + 1;
     }
-    if (!cursor_set_flag) {
-        new_cy_line = o.n > 0 ? o.n - 1 : 0;
-        new_cx = 0;
+    for (size_t q = 0; q < npt; q++) {
+        if (!pt[q].set) {
+            pt[q].line = o.n > 0 ? o.n - 1 : 0;
+            pt[q].nx = 0;
+        }
     }
+    size_t new_cy_line = pt[RF_CURSOR].line;
+    uint16_t new_cx = pt[RF_CURSOR].nx;
 
     /* Choose the grid window: as much text as fits, never hiding the cursor. */
     size_t grid_start = o.n > rows ? o.n - rows : 0;
@@ -2386,6 +2430,16 @@ static te_err reflow_main(te_term *t, uint16_t cols, uint16_t rows, uint16_t *cx
     t->main.rows = rows;
     *cy = (uint16_t)(new_cy_line - grid_start);
     *cx = new_cx < cols ? new_cx : (uint16_t)(cols - 1);
+    if (npt > 1) {
+        size_t ln = pt[RF_SAVED].line;
+        if (ln < grid_start) {
+            *svy = 0;   /* its text went into the scrollback */
+            *svx = 0;
+        } else {
+            *svy = (uint16_t)TE_MIN(ln - grid_start, (size_t)rows - 1u);
+            *svx = pt[RF_SAVED].nx < cols ? pt[RF_SAVED].nx : (uint16_t)(cols - 1);
+        }
+    }
     t->view_offset = 0;
     /* Move main-screen images to the rows their text went to. */
     for (size_t i = 0; i < t->img.n; i++) {
@@ -2432,9 +2486,16 @@ te_err term_resize(te_term *t, uint16_t cols, uint16_t rows)
     uint16_t alt_y = t->grid == &t->alt ? t->cur.y : t->saved_alt.y;
     uint16_t old_cols = t->cols;
     uint16_t main_x = t->grid == &t->main ? t->cur.x : t->saved_main.x;
+    /* On the main screen saved_main is the DECSC position, which must follow its text too
+     * (line editors save the cursor at the prompt and restore it to redraw). On the
+     * alternate screen saved_main is the main cursor itself, tracked above. */
+    bool on_main = t->grid == &t->main;
+    uint16_t dec_x = t->saved_main.x;
+    uint16_t dec_y = t->saved_main.y;
     te_err r1 = TE_ERR_NOMEM;
     if (cols != old_cols) {
-        r1 = reflow_main(t, cols, rows, &main_x, &main_y);   /* images move with their rows */
+        r1 = reflow_main(t, cols, rows, &main_x, &main_y, on_main ? &dec_x : nullptr,
+                         on_main ? &dec_y : nullptr);   /* images move with their rows */
         if (r1 == TE_OK) {
             if (t->grid == &t->main) {
                 t->cur.x = main_x;
@@ -2448,14 +2509,18 @@ te_err term_resize(te_term *t, uint16_t cols, uint16_t rows)
     }
     t->cols = cols;    /* sb_push sizes replacement buffers by t->cols */
     if (r1 != TE_OK) {
-        r1 = grid_resize(t, &t->main, cols, rows, true, &main_y);
+        r1 = grid_resize(t, &t->main, cols, rows, true, &main_y, on_main ? &dec_y : nullptr);
     }
-    te_err r2 = grid_resize(t, &t->alt, cols, rows, false, &alt_y);
+    te_err r2 = grid_resize(t, &t->alt, cols, rows, false, &alt_y, nullptr);
     t->rows = rows;
     if (cols > old_cols) {
         tabs_reset(t, old_cols);
     }
 
+    if (on_main) {
+        t->saved_main.x = dec_x;
+        t->saved_main.y = dec_y;
+    }
     if (t->grid == &t->main) {
         t->cur.y = main_y;
         t->saved_alt.y = (uint16_t)TE_MIN(alt_y, rows - 1);
