@@ -45,6 +45,17 @@ typedef struct te_pane {
     bool            last_alt;
     uint64_t        bell_until_ms;
     int             x, y, w, h;     /* rectangle in the window, pixels */
+    /* Fixed width (a session setting for devices that ignore SSH/Telnet size changes):
+     * nonzero keeps the terminal at this many columns, and the program is never told
+     * the size changed. view_cols is how many columns the pane shows; col_off is the
+     * first one shown when the terminal is wider than that (it follows the cursor). */
+    uint16_t        fixed_cols;
+    uint16_t        view_cols;
+    uint16_t        col_off;
+    /* Zoom of this pane alone: its own font at font_pt points (owned by the app, which
+     * creates and frees it), or nullptr and 0 for the window's font. */
+    struct te_font *font;
+    float           font_pt;
     char            bar[TE_SEARCH_MAX_QUERY + 128];
 
     /* Sessions (nullptr for a plain shell) */
@@ -69,6 +80,10 @@ typedef struct te_pane_spawn {
 } te_pane_spawn;
 
 [[nodiscard]] te_err pane_create(te_pane **out, const te_pane_spawn *sp);
+/* A fixed-width terminal wider than its pane: scroll sideways so the cursor stays in view. */
+void pane_follow_cursor(te_pane *p);
+/* The pane now shows cols x rows. A fixed-width pane keeps its columns and never tells
+ * its program; any other pane resizes its terminal and its pty. */
 /* Start the pane's command again in a fresh pty, keeping the terminal and its history. */
 [[nodiscard]] te_err pane_respawn(te_pane *p, const te_config *cfg, const char *const *argv, const char *cwd);
 void pane_destroy(te_pane **p);

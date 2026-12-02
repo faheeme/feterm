@@ -5,6 +5,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "app/layout.h"
 #include "config/paths.h"
 #include "util/log.h"
 #include "util/mem.h"
@@ -239,18 +240,33 @@ bool pane_read(te_pane *p, bool hold)
 
 te_err pane_resize(te_pane *p, uint16_t cols, uint16_t rows, uint16_t px_w, uint16_t px_h)
 {
-    if (cols == term_cols(p->term) && rows == term_rows(p->term)) {
+    p->view_cols = cols;
+    uint16_t tc = p->fixed_cols != 0 ? p->fixed_cols : cols;
+    if (tc == term_cols(p->term) && rows == term_rows(p->term)) {
         return TE_OK;
     }
     sel_clear(&p->sel);
-    te_err rc = term_resize(p->term, cols, rows);
+    te_err rc = term_resize(p->term, tc, rows);
     if (rc != TE_OK) {
         LOG_W("resize: %s", te_strerror(rc));
     }
-    if (!p->exited) {
+    if (!p->exited && p->fixed_cols == 0) {
         (void)pty_resize(&p->pty, cols, rows, px_w, px_h);
     }
     return rc;
+}
+
+void pane_follow_cursor(te_pane *p)
+{
+    if (p->fixed_cols == 0) {
+        p->col_off = 0;
+        return;
+    }
+    uint16_t cx = 0;
+    uint16_t cy = 0;
+    term_cursor(p->term, &cx, &cy);
+    /* Reading the history: leave the view where it is. */
+    p->col_off = layout_col_offset(term_cols(p->term), p->view_cols, p->col_off, cx, term_view_offset(p->term) == 0);
 }
 
 te_err pane_cwd(const te_pane *p, char *out, size_t outsz)

@@ -240,7 +240,7 @@ feterm [-d DIR] [-c CONFIG] [-T TITLE] [--class ID] [--hold] [-e command args...
 | Ctrl+click (hover shows the link) | open a URL or OSC 8 hyperlink |
 | Ctrl+Shift+F | search the scrollback (regex; Enter older, Shift+Enter newer, Esc close) |
 | Ctrl+Shift+Z / X | jump to the previous / next shell prompt (needs [shell integration](#shell-integration)) |
-| Ctrl+Shift+= / - / 0 | zoom in / out / reset |
+| Ctrl+Shift+= / - / 0 | zoom the focused pane's text in / out / reset (Ctrl+0 also resets) |
 | Shift+PgUp / PgDn, Shift+Home / End | scroll through history |
 | Ctrl+Shift+Up / Down, mouse wheel | scroll by line |
 | Drag the scrollbar (right edge; appears on hover) | scroll through history; click the track to jump there |
@@ -255,6 +255,9 @@ feterm [-d DIR] [-c CONFIG] [-T TITLE] [--class ID] [--hold] [-e command args...
 | Right-click a tab | tab menu (see below) |
 | Ctrl+Shift+] / [ , click | focus next / previous pane |
 | Ctrl+Shift+Alt+arrows, drag a divider | resize panes |
+| Alt+Shift+arrows | move the focused pane left / right / up / down (it swaps places with its neighbour) |
+| Ctrl+Shift+Alt+] / [ , Ctrl+Shift+Alt+drag a pane onto another | swap the focused pane with the next / previous pane, or with the one you drop it on |
+| Right-click in a pane | pane menu (see below); Shift+right-click when a program uses the mouse or `mouse_paste = right` |
 | Ctrl+Shift+Enter | zoom the focused pane to the whole tab (and back) |
 | Ctrl+Shift+. | switch to the next installed theme |
 | Click in the line you are typing | move the cursor there |
@@ -271,7 +274,7 @@ On macOS the defaults use Cmd instead:
 | Cmd+click | open a link |
 | Cmd+F | search the scrollback |
 | Cmd+Up / Cmd+Down | previous / next shell prompt |
-| Cmd+= / Cmd+- / Cmd+0 | zoom in / out / reset |
+| Cmd+= / Cmd+- / Cmd+0 | zoom the focused pane's text in / out / reset |
 | Cmd+Option+Up / Down, Cmd+Home / End | scroll by line / to the top or bottom |
 | Cmd+T / Cmd+W | new tab / close pane |
 | Cmd+D / Cmd+Shift+D | split right / split down |
@@ -280,6 +283,8 @@ On macOS the defaults use Cmd instead:
 | Drag a tab, double-click a tab, right-click a tab | move it / rename it / tab menu |
 | Cmd+] / Cmd+[ | focus next / previous pane |
 | Ctrl+Cmd+arrows | resize panes |
+| Ctrl+Cmd+Shift+arrows | move the focused pane left / right / up / down |
+| Cmd+Option+] / [ , Cmd+Option+drag a pane onto another | swap the focused pane with the next / previous pane, or with the one you drop it on |
 | Cmd+Shift+Enter | zoom the focused pane |
 | Cmd+Shift+H / Cmd+Shift+R / Cmd+Shift+. | highlighting / reload configuration / next theme |
 | Cmd+B, Cmd+Shift+1 / 2 | sidebar, Sessions / Files tab |
@@ -287,16 +292,23 @@ On macOS the defaults use Cmd instead:
 | Cmd+Option+B | send a Break (serial and Telnet sessions) |
 | Cmd+Q, Cmd+H, Cmd+M, Ctrl+Cmd+F | quit, hide, minimise, full screen (the standard Mac menu) |
 
-Every shortcut can be changed in the `[keys]` section of `config.ini`.
 Every shortcut can be changed in the `[keys]` section of `config.ini` (`cmd` and `option`
 are accepted as names for super and alt).
 
 **Tabs.** Right-clicking a tab only opens its menu; nothing happens until you pick an
 item. The menu has Rename and Reset name; Split right and Split down (the tab's session
-again, like the clone keys); Duplicate tab; Reconnect (when a session in the tab is down);
+again, like the clone keys); Duplicate tab; Reconnect (for a saved session; Reconnect all when the tab has several);
 Move left / right; and Close tab, Close other tabs and Close tabs to the right (the last
 two ask first). A renamed tab keeps its name until you reset it or clear the name.
 `rename_tab`, `move_tab_left` and `move_tab_right` can be bound in `[keys]`.
+
+**Rearranging panes.** Panes trade places rather than reshaping the splits: moving a pane
+swaps it with its neighbour on that side, and both take over each other's size. Do it with
+the keys above, by holding Ctrl+Shift+Alt (Cmd+Option on a Mac) and dragging one pane onto
+another (Esc cancels), or from the pane menu. Right-clicking a pane opens that menu: Move
+left / right / up / down, Swap with next / previous pane, Split right / down, Zoom pane,
+Reconnect (a saved session) and Close pane. It never acts by itself. The actions are `move_pane_left`, `move_pane_right`,
+`move_pane_up`, `move_pane_down`, `swap_next_pane` and `swap_prev_pane` in `[keys]`.
 
 The window title is `FeTerm | <name>`: the focused pane's session name, or for a plain local
 shell the title the shell sets (` (disconnected)` is added once a session drops). Closing the
@@ -362,6 +374,13 @@ or press Ctrl+Shift+B to collapse it to a thin strip.
   Only enable it for servers you trust: their admins can use your agent while you are
   connected. Unticked, `ForwardAgent` in `~/.ssh/config` still applies. On Windows, start
   the "OpenSSH Authentication Agent" service and `ssh-add` your key first.
+- **Fixed width:** some network devices (FortiGate, for one) ignore the message that the
+  window changed size and keep wrapping and redrawing for the width they logged in with, so
+  after a split or a resize the line you recall with Up lands over the prompt. Tick "Fixed
+  width" on such an SSH or Telnet session: the pane keeps the width it logged in with and the
+  device is never told about size changes. In a narrower pane the view scrolls sideways to
+  follow the cursor; in a wider one the extra space stays empty. Reconnecting (Reconnect in
+  the tab or pane menu, even while connected) logs in again at the pane's current width. In the session file it is `fixed_width = true`.
 
 Sessions are plain files: `~/.config/feterm/sessions/<folder>/<name>.ini` (mode 0600). You
 can back them up, sync them, or edit them by hand.

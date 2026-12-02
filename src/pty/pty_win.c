@@ -545,8 +545,17 @@ te_err pty_spawn(te_pty *p, const te_pty_opts *o)
     }
     /* Inherit the cursor: ConPTY asks where it is (ESC[6n) and starts drawing there, below
      * anything already on screen (the welcome banner), instead of repainting from the top. */
-    DWORD pc_flags = conpty_on_wine() ? 0 : PSEUDOCONSOLE_INHERIT_CURSOR;
+    /* Resize quirk (as Windows Terminal uses it): on a resize the console must not repaint
+     * its own copy of the screen over ours, which has already re-wrapped itself; that
+     * repaint leaves stray text and confuses line editors. Older consoles reject the
+     * flag, so try again without it. */
+    DWORD pc_flags = conpty_on_wine() ? 0 : PSEUDOCONSOLE_INHERIT_CURSOR | TE_PSEUDOCONSOLE_RESIZE_QUIRK;
     HRESULT hr = conpty_create(console_size(o->cols, o->rows), in_r, out_w, pc_flags, &c->hpc);
+    if (FAILED(hr) && (pc_flags & TE_PSEUDOCONSOLE_RESIZE_QUIRK) != 0) {
+        LOG_I("pseudo console without the resize quirk (0x%08lx)", (unsigned long)hr);
+        pc_flags &= ~(DWORD)TE_PSEUDOCONSOLE_RESIZE_QUIRK;
+        hr = conpty_create(console_size(o->cols, o->rows), in_r, out_w, pc_flags, &c->hpc);
+    }
     /* The console holds its own copies of its pipe ends. */
     CloseHandle(in_r);
     in_r = nullptr;

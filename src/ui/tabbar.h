@@ -30,6 +30,21 @@ enum {
     TE_TB_CLOSE_RIGHT,
 };
 
+/* The pane menu (right-click in a pane) shares the tab menu's pop-up; its ids follow. */
+enum {
+    TE_PM_MOVE_LEFT = 100,
+    TE_PM_MOVE_RIGHT,
+    TE_PM_MOVE_UP,
+    TE_PM_MOVE_DOWN,
+    TE_PM_SWAP_NEXT,
+    TE_PM_SWAP_PREV,
+    TE_PM_SPLIT_RIGHT,
+    TE_PM_SPLIT_DOWN,
+    TE_PM_ZOOM,
+    TE_PM_RECONNECT,
+    TE_PM_CLOSE,
+};
+
 /* Confirmation dialog purposes. */
 enum { TE_TB_CONFIRM_OTHERS = 1, TE_TB_CONFIRM_RIGHT, TE_TB_CONFIRM_QUIT };
 
@@ -38,15 +53,25 @@ typedef struct te_tabbar_menu_ctx {
     size_t           tab;            /* index of the tab under the pointer */
     size_t           ntabs;
     bool             named;          /* the tab has a user-given name */
-    bool             can_reconnect;  /* a session in the tab is down */
+    size_t           sessions;       /* saved sessions in the tab (they can be reconnected) */
     const te_keymap *keys;           /* for shortcut hints; may be nullptr */
 } te_tabbar_menu_ctx;
+
+/* What the pane menu needs to know about the pane it opens on. */
+typedef struct te_pane_menu_ctx {
+    bool             left, right, up, down;   /* a neighbour on that side */
+    bool             others;                  /* more than one pane in the tab */
+    bool             zoomed;
+    bool             session;                 /* a saved session: it can be reconnected */
+    const te_keymap *keys;
+} te_pane_menu_ctx;
 
 typedef enum { TE_TB_EDIT_NONE, TE_TB_EDIT_CHANGED, TE_TB_EDIT_SUBMIT, TE_TB_EDIT_CANCEL } te_tb_edit;
 
 typedef struct te_tabbar_ui {
     te_menu       menu;
     size_t        menu_tab;          /* tab the open menu acts on */
+    uint32_t      menu_pane;         /* pane id when it is the pane menu; 0: the tab menu */
 
     bool          editing;
     size_t        edit_tab;
@@ -65,6 +90,8 @@ typedef struct te_tabbar_ui {
 void tabbar_init(te_tabbar_ui *ui);
 
 /* Fill out (max >= TE_MENU_MAX_ITEMS) with the items for ctx. Returns the count. */
+/* Items of the pane menu (out must hold TE_MENU_MAX_ITEMS). */
+size_t tabbar_pane_menu_items(const te_pane_menu_ctx *ctx, te_menu_item *out, size_t max);
 size_t tabbar_menu_items(const te_tabbar_menu_ctx *ctx, te_menu_item *out, size_t max);
 
 /* Start renaming tab idx, with current (may be nullptr) as the starting text. */

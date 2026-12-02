@@ -144,6 +144,7 @@ static void test_session_store(void)
     (void)str_copy(s.host, sizeof s.host, "10.0.0.1");
     s.port = 2222;
     s.forward_agent = true;
+    s.fixed_width = true;
     CHECK(store_save_session(&st, &s, nullptr, nullptr) == TE_OK);
     CHECK(store_save_session(&st, &s, nullptr, nullptr) == TE_ERR_EXISTS);   /* no silent overwrite */
 
@@ -166,7 +167,23 @@ static void test_session_store(void)
     int si = store_find_session(&st, "Datacenter/Core", "core-sw1");
     CHECK(si >= 0 && st.nodes[si].sess != nullptr && st.nodes[si].sess->port == 2222 &&
           strcmp(st.nodes[si].sess->host, "10.0.0.1") == 0 && st.nodes[si].sess->forward_agent &&
-          st.nodes[si].sess->share_conn);
+          st.nodes[si].sess->share_conn && st.nodes[si].sess->fixed_width);
+    {
+        /* fixed_width is written only when on, and only for SSH/Telnet. */
+        char ini[4096];
+        CHECK(session_serialize(&s, ini, sizeof ini) == TE_OK && strstr(ini, "fixed_width = true\n") != nullptr);
+        te_session off = s;
+        off.fixed_width = false;
+        CHECK(session_serialize(&off, ini, sizeof ini) == TE_OK && strstr(ini, "fixed_width") == nullptr);
+        te_session sr = ser;
+        sr.fixed_width = true;
+        CHECK(session_serialize(&sr, ini, sizeof ini) == TE_OK && strstr(ini, "fixed_width") == nullptr);
+        te_session parsed;
+        session_defaults(&parsed, TE_SESS_TELNET);
+        CHECK(!parsed.fixed_width);
+        CHECK(session_parse_kv(&parsed, "session", "fixed_width", "yes") == TE_OK && parsed.fixed_width);
+        CHECK(session_parse_kv(&parsed, "session", "fixed_width", "sometimes") == TE_ERR_PARSE);
+    }
     int ci = store_find_session(&st, "", "console");
     CHECK(ci >= 0 && st.nodes[ci].sess != nullptr && st.nodes[ci].sess->serial.baud == 115200 &&
           st.nodes[ci].sess->type == TE_SESS_SERIAL);

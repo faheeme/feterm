@@ -18,6 +18,7 @@
 #define CACHE_MIN        1024u
 #define CACHE_MAX        (1u << 20)
 #define IMG_TEX_CACHE  32
+#define FONT_SLOTS     32     /* fonts in the glyph cache at once: 5 key bits */
 #define IMG_TEX_IDLE   300u   /* frames before an unused image texture is freed */
 #define TE_TAB_EDIT_CPS 64    /* code points shown while renaming a tab (names are <= 63 bytes) */
 
@@ -54,6 +55,9 @@ typedef struct inst_vec {
 struct te_renderer {
     te_font     *font;
     te_font     *ui_font;               /* sidebar, menus, dialogs; nullptr: font */
+    te_font     *cur_font;              /* the pane being drawn (a zoomed one has its own), else font */
+    te_font     *slots[FONT_SLOTS];     /* fonts with glyphs in the cache; the index is part of the key */
+    uint32_t     nslots;
     GLuint       prog_rect, prog_glyph;
     GLint        u_rect_vp, u_glyph_vp, u_glyph_atlas, u_glyph_atlas_size;
     GLuint       vao_rect, vao_glyph;
@@ -69,6 +73,7 @@ struct te_renderer {
     inst_vec     bg, glyphs, deco;
     inst_vec     tint;                  /* dim and bell: change colour, never alpha */
     inst_vec     ov_rects, ov_glyphs;   /* overlays (toast) drawn above everything */
+    size_t       deco_cells;            /* deco entries that belong to cells (the rest: scrollbar) */
     uint16_t    *colstyle;              /* per-column highlight style for the current row */
     size_t       colstyle_cap;
 
@@ -289,6 +294,22 @@ static void cache_clear(te_renderer *r)
     r->pack_y = 0;
     r->shelf_h = 0;
     r->atlas_full = false;
+    r->nslots = 0;
+}
+
+/* The cache-key slot of a font, registering it on first use. -1: no slot left this frame. */
+static int font_slot(te_renderer *r, te_font *f)
+{
+    for (uint32_t i = 0; i < r->nslots; i++) {
+        if (r->slots[i] == f) {
+            return (int)i;
+        }
+    }
+    if (r->nslots >= FONT_SLOTS) {
+        return -1;
+    }
+    r->slots[r->nslots] = f;
+    return (int)r->nslots++;
 }
 
 static uint32_t hash32(uint32_t x)
@@ -366,9 +387,14 @@ static bool atlas_alloc(te_renderer *r, int w, int h, int *x, int *y)
  * font when ui is set. Returns nullptr if it cannot be drawn now. */
 static const glyph *get_glyph_in(te_renderer *r, bool ui, uint32_t cp, unsigned style, bool wide)
 {
-    te_font *font = ui && r->ui_font != nullptr ? r->ui_font : r->font;
+    te_font *font = ui ? (r->ui_font != nullptr ? r->ui_font : r->font) : r->cur_font;
+    int slot = font_slot(r, font);
+    if (slot < 0) {
+        r->atlas_full = true;   /* too many fonts at once: start over next frame */
+        return nullptr;
+    }
     uint32_t key = (cp & 0x1FFFFFu) | ((uint32_t)(style & 3u) << 21) | (wide ? 1u << 23 : 0u) |
-                   (font != r->font ? 1u << 24 : 0u);
+                   ((uint32_t)slot << 24);
     if ((r->cache_len + 1u) * 2u > r->cache_cap && !cache_grow(r)) {
         if (r->cache_len + 1u >= r->cache_cap) {
             r->atlas_full = true;   /* forces a full reset next frame */
@@ -434,6 +460,7 @@ te_err renderer_create(te_renderer **out, te_font *font)
     }
     te_err rc = TE_ERR_GL;
     r->font = font;
+    r->cur_font = font;
     vec_init(&r->bg, sizeof(rect_inst));
     vec_init(&r->glyphs, sizeof(glyph_inst));
     vec_init(&r->deco, sizeof(rect_inst));
@@ -554,7 +581,21 @@ void renderer_set_font(te_renderer *r, te_font *font)
         return;
     }
     r->font = font;
+    r->cur_font = font;
     cache_clear(r);
+}
+
+void renderer_forget_font(te_renderer *r, const te_font *font)
+{
+    if (r == nullptr || font == nullptr) {
+        return;
+    }
+    for (uint32_t i = 0; i < r->nslots; i++) {
+        if (r->slots[i] == font) {
+            cache_clear(r);   /* its glyphs must not be found under a new font at the same address */
+            return;
+        }
+    }
 }
 
 void renderer_set_ui_font(te_renderer *r, te_font *font)
@@ -706,7 +747,7 @@ static void draw_pill(te_renderer *r, uint32_t pfg, uint32_t pbg, int area_w, in
     if (n == 0) {
         return;
     }
-    const te_font_metrics *m = font_metrics(r->font);
+    const te_font_metrics *m = font_metrics(r->cur_font);
     if (((float)n + 2.0f) * cw > (float)area_w && area_w > 0) {
         size_t fit = (size_t)((float)area_w / cw);
         n = fit > 3 ? fit - 2 : 1;   /* a narrow area: shorten the message to fit */
@@ -824,7 +865,7 @@ static void queue_images(te_renderer *r, const te_term *t, float pad, float cw, 
 
 static void build(te_renderer *r, const te_term *t, const te_render_opts *o, const te_frame *f)
 {
-    const te_font_metrics *m = font_metrics(r->font);
+    const te_font_metrics *m = font_metrics(r->cur_font);
     const te_modes *modes = term_modes(t);
     float cw = (float)m->cell_w;
     float ch = (float)m->cell_h;
@@ -1039,6 +1080,7 @@ static void build(te_renderer *r, const te_term *t, const te_render_opts *o, con
         }
     }
 
+    r->deco_cells = r->deco.len;   /* what follows stays put when the cells scroll sideways */
     /* Scrollbar: shown while viewing history, or while the pointer is on it. */
     uint32_t off = term_view_offset(t);
     te_scrollbar sb;
@@ -1208,7 +1250,26 @@ te_err renderer_draw(te_renderer *r, const te_term *t, const te_render_opts *o, 
     if (bg != r->clear_bg) {
         push_rect(&r->bg, 0.0f, 0.0f, (float)f->width, (float)f->height, bg, TE_CLAMP(o->opacity, 0.0f, 1.0f));
     }
+    size_t bg_cells = r->bg.len;
+    r->deco_cells = 0;
+    r->cur_font = f->font != nullptr ? f->font : r->font;
     build(r, t, o, f);
+    r->cur_font = r->font;   /* the chrome and the UI use the window's font */
+    if (f->shift_x > 0) {
+        /* A terminal wider than its pane: the cells (and their images) move left; the pane's
+         * own background, the scrollbar and the overlays stay where they are. */
+        float sx = -(float)f->shift_x;
+        for (size_t i = bg_cells; i < r->bg.len; i++) {
+            ((rect_inst *)r->bg.data)[i].x += sx;
+        }
+        for (size_t i = 0; i < r->deco_cells && i < r->deco.len; i++) {
+            ((rect_inst *)r->deco.data)[i].x += sx;
+        }
+        translate(&r->glyphs, true, sx, 0.0f);
+        for (size_t i = 0; i < r->nimgs; i++) {
+            r->imgs[i].x += sx;
+        }
+    }
     float dx = (float)f->x;
     float dy = (float)f->y;
     translate(&r->bg, false, dx, dy);
@@ -1486,7 +1547,7 @@ static const glyph *get_logo(te_renderer *r, int logo, int px)
     if (logo < 0 || logo > 255) {
         return nullptr;
     }
-    uint32_t key = (1u << 25) | ((uint32_t)logo << 8) | (uint32_t)px;
+    uint32_t key = (1u << 31) | ((uint32_t)logo << 8) | (uint32_t)px;   /* glyph keys never set bit 31 */
     if ((r->cache_len + 1u) * 2u > r->cache_cap && !cache_grow(r)) {
         if (r->cache_len + 1u >= r->cache_cap) {
             r->atlas_full = true;
