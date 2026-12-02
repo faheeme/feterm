@@ -109,11 +109,11 @@ docker build -q -t "$image" "$top/packaging/windows" >/dev/null
 
 echo "== building $name"
 # Root inside the container (Wine's prefix in the image is root's); everything
-# written to the tree is handed back to the caller at the end. The installer's
-# version is the Makefile's plus the label, so a test install says what it is.
+# written to the tree is handed back to the caller at the end. A test build's
+# label goes only into the file names; the installer itself shows the version.
 # The package name goes in as PKG: NAME would override the Makefile's NAME.
 docker run --rm -v "$top:/src:z" -w /src -e VERSION="$version" -e PKG="$name" \
-    -e APPVER="$version${label:+-$label}" -e SUMS="$sums" -e OWNER="$(id -u):$(id -g)" "$image" bash -euo pipefail -c '
+    -e LABEL="${label:+-$label}" -e SUMS="$sums" -e OWNER="$(id -u):$(id -g)" "$image" bash -euo pipefail -c '
     cross=x86_64-w64-mingw32
     trap "chown -R \"\$OWNER\" build-windows dist feterm.exe feterm-helper.exe 2>/dev/null || true" EXIT
     make -j"$(nproc)" BUILD=build-windows CC=$cross-gcc PKG_CONFIG=$cross-pkg-config feterm.exe feterm-helper.exe
@@ -128,8 +128,8 @@ docker run --rm -v "$top:/src:z" -w /src -e VERSION="$version" -e PKG="$name" \
     rm -f "dist/$PKG.zip" "dist/$PKG-setup.exe"
     (cd build-windows/stage && zip -qr "../../dist/$PKG.zip" FeTerm)
     echo "== installer"
-    # The .iss names its output feterm-<AppVersion>-windows-x64-setup.exe, which is $PKG-setup.exe.
-    (cd packaging/windows && wine "C:\\InnoSetup\\ISCC.exe" /Q "/DAppVersion=$APPVER" \
+    # The .iss names its output feterm-<AppVersion><BuildLabel>-windows-x64-setup.exe, which is $PKG-setup.exe.
+    (cd packaging/windows && wine "C:\\InnoSetup\\ISCC.exe" /Q "/DAppVersion=$VERSION" "/DBuildLabel=$LABEL" \
         "/DStageDir=Z:\\src\\build-windows\\stage\\FeTerm" "/OZ:\\src\\dist" feterm.iss)
     [[ -f "dist/$PKG-setup.exe" ]] || { echo "build: the installer is not dist/$PKG-setup.exe" >&2; exit 1; }
     if [[ -n $SUMS ]]; then
