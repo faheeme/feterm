@@ -103,6 +103,15 @@ Windows 10 (version 1809 or newer) and 11, x64. Download from the
 The files are not code-signed yet, so SmartScreen may warn the first time: choose
 **More info → Run anyway**. Settings and sessions live in `%APPDATA%\FeTerm`.
 
+**Updates.** Once a day FeTerm looks at gitlab.com for a newer release. When one exists it
+asks first. **Update now** downloads the installer into `%LOCALAPPDATA%\FeTerm\updates`,
+checks it against the release's `SHA256SUMS`, then closes FeTerm, installs the update and
+opens FeTerm again. Your settings and sessions are kept. It asks before closing connected
+sessions. **Skip this version** stops it offering that release; **Cancel** asks again the
+next day. The portable zip only offers to open the release page. To turn the check off, set
+`[terminal] check_updates = false`. To check at any time, bind the `check_updates` action,
+e.g. `check_updates = ctrl+shift+u` under `[keys]`.
+
 If Microsoft Defender blocks or quarantines FeTerm instead:
 
 1. **Allow it from Protection history.** Open **Windows Security → Virus & threat

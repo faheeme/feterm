@@ -89,8 +89,17 @@ Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\FeTerm\command";
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
 Filename: "{#AppHome}"; Description: "Open the {#AppName} website (documentation and release notes)"; Flags: shellexec nowait postinstall skipifsilent unchecked
+; FeTerm's own updater runs this installer with /SILENT /relaunch=1: open FeTerm again
+; afterwards, as the user who started it (never elevated). Other silent installs
+; (winget, deployment tools) do not pass /relaunch, so nothing opens for them.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: WantRelaunch
 
 [Code]
+function WantRelaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
 { The "Default shell" page: only shells found on this computer are offered.
   The choice is written to a NEW %APPDATA%\FeTerm\config.ini; an existing one is
   never changed, so the page is skipped for anyone who already has settings. }

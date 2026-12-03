@@ -32,6 +32,7 @@ void config_defaults(te_config *c)
     c->scrollback = 10000;
     c->bold_is_bright = false;
     c->banner = true;
+    c->check_updates = true;
     c->bell = TE_BELL_VISUAL;
     c->cursor_shape = TE_CURSOR_BLOCK;
     c->cursor_blink = true;
@@ -163,6 +164,8 @@ static te_err config_kv(void *user, const char *sec, const char *key, const char
             if (str_to_bool(value, &b)) c->bold_is_bright = b; else BAD("boolean");
         } else if (strcmp(key, "banner") == 0) {
             if (str_to_bool(value, &b)) c->banner = b; else BAD("boolean");
+        } else if (strcmp(key, "check_updates") == 0) {
+            if (str_to_bool(value, &b)) c->check_updates = b; else BAD("boolean");
         } else if (strcmp(key, "bell") == 0) {
             if (strcmp(value, "none") == 0) c->bell = TE_BELL_NONE;
             else if (strcmp(value, "visual") == 0) c->bell = TE_BELL_VISUAL;
