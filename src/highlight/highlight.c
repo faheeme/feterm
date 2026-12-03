@@ -283,14 +283,16 @@ static te_err load_kv(void *user, const char *sec, const char *key, const char *
             return TE_ERR_NOMEM;
         }
         (void)str_copy(r->origin, sizeof r->origin, origin);
-    } else if (strcmp(key, "fg") == 0 || strcmp(key, "bg") == 0) {
+    } else if (strcmp(key, "fg") == 0 || strcmp(key, "bg") == 0 ||
+               strcmp(key, "fg_light") == 0 || strcmp(key, "bg_light") == 0) {
         uint32_t col = 0;
+        bool light = key[2] == '_';
         if (!parse_hl_color(value, &col)) {
             LOG_W("%s: invalid colour '%s'", origin, value);
         } else if (key[0] == 'f') {
-            r->style.fg = col;
+            *(light ? &r->style.fg_light : &r->style.fg) = col;
         } else {
-            r->style.bg = col;
+            *(light ? &r->style.bg_light : &r->style.bg) = col;
         }
     } else if (strcmp(key, "bold") == 0) {
         set_attr(&r->style, TE_ATTR_BOLD, value, origin);
