@@ -7,6 +7,7 @@
 
 #include "app/layout.h"
 #include "config/paths.h"
+#include "sessions/felogin.h"
 #include "util/log.h"
 #include "util/mem.h"
 #include "util/str.h"
@@ -118,6 +119,9 @@ te_err pane_respawn(te_pane *p, const te_config *cfg, const char *const *argv, c
     }
     p->exited = false;
     p->status = 0;
+    if (p->wq != nullptr) {
+        explicit_bzero(p->wq, p->wq_len);
+    }
     p->wq_len = 0;
     p->fd_ready = false;
     return TE_OK;
@@ -129,11 +133,15 @@ void pane_destroy(te_pane **pp)
         return;
     }
     te_pane *p = *pp;
+    felogin_free(&p->felogin);
     TE_FREE(p->sess);
     pty_destroy(&p->pty);
     hl_destroy(&p->hl);
     search_destroy(&p->search);
     term_destroy(&p->term);
+    if (p->wq != nullptr) {
+        explicit_bzero(p->wq, p->wq_cap);   /* typed input may hold a password */
+    }
     TE_FREE(p->wq);
     p->wq_len = 0;
     p->wq_cap = 0;
@@ -146,6 +154,7 @@ void pane_flush(te_pane *p)
         ssize_t n = pty_write(&p->pty, p->wq, p->wq_len);
         if (n <= 0) {
             if (n < 0) {
+                explicit_bzero(p->wq, p->wq_len);
                 p->wq_len = 0;   /* pty gone: drop pending input */
             }
             return;
@@ -153,6 +162,7 @@ void pane_flush(te_pane *p)
         size_t done = (size_t)n;
         memmove(p->wq, p->wq + done, p->wq_len - done);
         p->wq_len -= done;
+        explicit_bzero(p->wq + p->wq_len, done);   /* no stale copy of what was typed (passwords) */
     }
 }
 
@@ -174,10 +184,17 @@ void pane_queue(te_pane *p, const void *data, size_t len)
         if (ncap > TE_PANE_WRITE_MAX) {
             ncap = TE_PANE_WRITE_MAX;
         }
-        void *tmp = p->wq;
-        if (te_realloc_array(&tmp, p->wq_cap, ncap, 1) != TE_OK) {
+        /* Grow by copying, not realloc: the old block is wiped before it is freed,
+         * since queued input may hold a password. */
+        uint8_t *tmp = te_malloc(ncap);
+        if (tmp == nullptr) {
             LOG_W("out of memory; input dropped");
             return;
+        }
+        if (p->wq != nullptr) {
+            memcpy(tmp, p->wq, p->wq_len);
+            explicit_bzero(p->wq, p->wq_cap);
+            TE_FREE(p->wq);
         }
         p->wq = tmp;
         p->wq_cap = ncap;
@@ -210,6 +227,9 @@ bool pane_read(te_pane *p, bool hold)
             }
             p->exited = true;
             p->status = status;
+            if (p->wq != nullptr) {
+                explicit_bzero(p->wq, p->wq_len);
+            }
             p->wq_len = 0;
             if (hold) {
                 static const char msg[] = "\r\n\x1b[2m[process exited]\x1b[0m";

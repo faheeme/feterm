@@ -32,6 +32,8 @@ typedef struct te_sidebar_host {
     void *user;
     /* Open a session in a new tab, or split the current pane right or down. */
     void (*connect)(void *user, const te_session *s, const te_session_eff *eff, te_sb_open where);
+    /* Open a session in a new tab and log in with FeLogin (may be nullptr). */
+    void (*connect_login)(void *user, const te_session *s, const te_session_eff *eff);
     void (*toast)(void *user, const char *msg);
     void (*copy)(void *user, const char *text);
 } te_sidebar_host;
@@ -43,6 +45,7 @@ typedef struct te_sidebar {
 
     bool             visible;
     bool             right;
+    bool             felogin;           /* [sessions] felogin: offer "Connect with FeLogin" */
     float            width_logical;     /* configured or dragged width */
     te_sb_tab        tab;
     bool             focused;           /* keyboard goes to the sidebar */
@@ -98,6 +101,8 @@ void sidebar_init(te_sidebar *sb, const char *sessions_root, const te_sidebar_ho
 void sidebar_destroy(te_sidebar *sb);
 /* Apply [sidebar] settings. visible is only taken at startup (first_time). */
 void sidebar_configure(te_sidebar *sb, bool visible, bool right, float width_logical, bool first_time);
+/* Offer "Connect with FeLogin" for SSH and Telnet sessions ([sessions] felogin). */
+void sidebar_set_felogin(te_sidebar *sb, bool on);
 /* Shortcut hints in menus follow the keymap (call again after a config reload). */
 void sidebar_set_keymap(te_sidebar *sb, const te_keymap *keys);
 /* Window size and font metrics for this frame; call before input and drawing. */

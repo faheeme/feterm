@@ -375,7 +375,9 @@ or press Ctrl+Shift+B to collapse it to a thin strip.
     or while a device shows a `--More--` prompt.
   - If a connection drops, the tab stays open with its history. Press Enter to reconnect, or
     set `reconnect = auto`.
-- **Passwords are never stored.** Use SSH keys or the agent, or type the password when asked.
+- **Passwords:** FeTerm never stores passwords itself. Use SSH keys or the agent, or type
+  the password when asked. For devices that need a typed login (Telnet, TACACS/RADIUS
+  accounts, `enable`), the optional FeLogin below reads them from a file you keep.
 - **Shared logins:** SSH sessions share one login per host (OpenSSH connection sharing).
   Opening a second tab to the same host is instant, and the file explorer will reuse it. If
   an old device refuses shared connections, untick "Share login" for that session.
@@ -394,6 +396,81 @@ or press Ctrl+Shift+B to collapse it to a thin strip.
 
 Sessions are plain files: `~/.config/feterm/sessions/<folder>/<name>.ini` (mode 0600). You
 can back them up, sync them, or edit them by hand.
+
+### FeLogin (automatic login, off by default)
+
+FeLogin logs in to SSH and Telnet devices for you, like RANCID's `clogin`: it answers the
+username and password prompts and, where an enable password is set, runs `enable`. Turn it
+on in `config.ini`:
+
+```ini
+[sessions]
+felogin = true
+; felogin_file = ~/creds/feloginrc   ; default: .feloginrc beside config.ini
+```
+
+Then right-click an SSH or Telnet session and choose **Connect with FeLogin**. Plain
+Connect never uses the file.
+
+The credentials go in `.feloginrc` in the same folder as `config.ini`
+(`~/.config/feterm/.feloginrc`, or `%APPDATA%\FeTerm\.feloginrc` on Windows). It uses a
+subset of RANCID's `.cloginrc` syntax, so existing entries can be copied in:
+
+```tcl
+# For each kind of line, the first one whose pattern matches the session's host wins.
+add user        core-*.lab   netops
+add password    core-*.lab   {Login pass} {Enable pass}
+add autoenable  fw-*         1          ;# the login already lands in enable mode
+add noenable    lab-*        1          ;# never run enable
+add user        *            admin
+add password    10.1.*       {S3cret}   ;# the management network
+```
+
+Patterns match the session's host (case-insensitive `*`, `?`, `[a-z]`). Put values with
+spaces or special characters in `{braces}`. `#` at the start of a line, or `;#` or a lone `#`
+after the values, starts a comment; a password that begins with `#` or `;#` must be in braces. Other `.cloginrc` lines (`add method`,
+`include`, ...) are ignored. A user name set on the session (or its folder) wins over
+`add user`.
+
+How it keeps your passwords safe:
+
+- **The file must be private.** On Linux and macOS it must be yours, a regular file (not a
+  link), with mode 0600 (or 0400, read-only: `chmod 600` it to edit, then back). On
+  Windows it must be owned by your account and its permissions must list no other account
+  (not even SYSTEM or Administrators). The file lives in the same folder as `config.ini`,
+  `%APPDATA%\FeTerm\.feloginrc` (that is `C:\Users\<you>\AppData\Roaming\FeTerm`).
+  Set its permissions in **Command Prompt** with:
+
+  ```
+  icacls "%APPDATA%\FeTerm\.feloginrc" /inheritance:r /grant:r "%USERNAME%:F"
+  icacls "%APPDATA%\FeTerm\.feloginrc" /remove:g SYSTEM Administrators Users "Authenticated Users" Everyone
+  icacls "%APPDATA%\FeTerm\.feloginrc"
+  ```
+
+  or in **PowerShell** (which does not expand `%...%`):
+
+  ```powershell
+  icacls "$env:APPDATA\FeTerm\.feloginrc" /inheritance:r /grant:r "${env:USERNAME}:F"
+  icacls "$env:APPDATA\FeTerm\.feloginrc" /remove:g SYSTEM Administrators Users "Authenticated Users" Everyone
+  icacls "$env:APPDATA\FeTerm\.feloginrc"
+  ```
+
+  The first command drops inherited entries, the second removes entries copied onto the file
+  itself (names that are not there are skipped), and the last should list only your own
+  account with `(F)`. Otherwise FeTerm refuses the file, names the account that can still
+  open it, and does not connect.
+- The file is read again for every login and never kept in memory; every copy of a
+  password is wiped as soon as it was typed. With FeLogin on, FeTerm writes no core dumps.
+- A **host key question is never answered**: FeLogin stops and leaves it to you. Connect
+  with FeLogin again once you have checked and accepted the key.
+- **Each password is typed once.** If the device asks again or reports an error, FeLogin
+  stops, so a wrong or changed password can't lock the account.
+- Typing anything yourself, or 30 seconds without a prompt, stops it.
+- Reconnecting a FeLogin tab logs in again from the file.
+
+The file holds passwords in plain text, protected only by its permissions, so prefer SSH
+keys wherever a device supports them and keep FeLogin for the rest. Don't sync or back the
+file up anywhere less private than your own account.
 
 ## Snippets
 

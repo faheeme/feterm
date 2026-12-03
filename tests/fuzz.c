@@ -7,6 +7,7 @@
  * Which parser a binary exercises is chosen at compile time with FUZZ_TARGET:
  *   1 term_feed (VT/escape parser)  2 sftp_parse   3 str_unescape
  *   4 sixel_decode                  5 ini_parse_file
+ *   6 felogin_parse (.feloginrc) and the FeLogin prompt matcher
  * Each target is fed attacker-controlled bytes and must never crash, leak, or
  * trip UBSan. Run under -fsanitize=fuzzer,address,undefined.
  */
@@ -20,6 +21,7 @@
 #include "config/ini.h"
 #include "config/theme.h"
 #include "remote/sftp_proto.h"
+#include "sessions/felogin.h"
 #include "util/str.h"
 #include "vt/images.h"
 #include "vt/parser.h"
@@ -92,6 +94,31 @@ static void fuzz_one(const uint8_t *data, size_t size)
     close(fd);
     (void)ini_parse_file(path, ini_sink, nullptr);
     unlink(path);
+}
+#elif FUZZ_TARGET == 6
+static void fuzz_one(const uint8_t *data, size_t size)
+{
+    te_felogin_cred c;
+    (void)felogin_parse((const char *)data, size, "core-1.lab", &c);
+    felogin_cred_wipe(&c);
+    /* The same bytes as screen lines for the login state machine. */
+    te_felogin f;
+    te_felogin_cred cred = { .user = "u", .pass = "p", .enable = "e" };
+    felogin_start(&f, &cred, true, 0, 0);
+    char line[TE_FELOGIN_TEXT_MAX] = { 0 };
+    size_t n = 0;
+    uint64_t abs = 0;
+    for (size_t i = 0; i <= size; i++) {
+        if (i == size || data[i] == '\n' || n + 1 >= sizeof line) {
+            line[n] = '\0';
+            (void)felogin_line(&f, abs, line, i == size, abs);
+            abs++;
+            n = 0;
+        } else {
+            line[n++] = (char)data[i];
+        }
+    }
+    (void)felogin_tick(&f, UINT64_MAX);
 }
 #else
 #error "unknown FUZZ_TARGET"

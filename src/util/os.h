@@ -31,6 +31,19 @@
  */
 void os_harden_process(void);
 
+/*
+ * Is the open file fd private to this user? POSIX: a regular file owned by the
+ * user with no group, other, execute or special bits (mode 0600 or 0400).
+ * Windows: a regular file owned by the user whose ACL grants nothing to any
+ * other account (not SYSTEM or Administrators either). TE_ERR_PERM with a short
+ * reason in why (which may be nullptr) otherwise.
+ */
+[[nodiscard]] te_err os_private_file(int fd, char *why, size_t whysz);
+
+/* Keep secrets out of crash dumps: no core files, and on Linux no ptrace or
+ * /proc/<pid>/mem access by other processes of the same user. A no-op on Windows. */
+void os_no_core_dumps(void);
+
 /* This machine's host name (short or FQDN) into out. false if unavailable. */
 [[nodiscard]] bool os_hostname(char *out, size_t outsz);
 

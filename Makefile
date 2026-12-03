@@ -61,7 +61,7 @@ PKGS     := sdl3 libpcre2-8 freetype2 fontconfig
 HARDEN   := -D_FORTIFY_SOURCE=3 -fstack-protector-strong $(CFPROT)
 CPPFLAGS += -include src/util/compat_win.h -D__USE_MINGW_ANSI_STDIO=1 -DGL_GLEXT_PROTOTYPES
 LDFLAGS  += -mwindows -Wl,--dynamicbase,--high-entropy-va,--nxcompat
-OS_LIBS  := -lGLESv2 -lssp -lws2_32 -lshell32 -lole32 -luuid -lwinhttp -lbcrypt
+OS_LIBS  := -lGLESv2 -lssp -lws2_32 -lshell32 -lole32 -luuid -lwinhttp -lbcrypt -ladvapi32
 EXCLUDE  := $(POSIX_ONLY) $(HELPER_SRC) $(MAC_ONLY)
 HELPER   := $(NAME)-helper.exe
 # Binary mode for every fopen(): no CRLF translation anywhere.
@@ -183,7 +183,7 @@ FUZZ_TIME ?= 30
 # Extra link flags, e.g. -fuse-ld=lld when the system linker is older than FUZZ_CC.
 FUZZ_LDFLAGS ?=
 FUZZ_SRC  := $(filter-out tests/test_core.c,$(TEST_SRC))
-FUZZ_NAMES := term sftp unescape sixel ini
+FUZZ_NAMES := term sftp unescape sixel ini felogin
 FUZZ_BINS  := $(addprefix $(BUILD)/fuzz_,$(FUZZ_NAMES))
 FUZZ_SAN   := -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 
@@ -192,6 +192,7 @@ $(BUILD)/fuzz_sftp:     FUZZ_N := 2
 $(BUILD)/fuzz_unescape: FUZZ_N := 3
 $(BUILD)/fuzz_sixel:    FUZZ_N := 4
 $(BUILD)/fuzz_ini:      FUZZ_N := 5
+$(BUILD)/fuzz_felogin:  FUZZ_N := 6
 
 $(FUZZ_BINS): $(BUILD)/fuzz_%: tests/fuzz.c $(FUZZ_SRC) $(wildcard tests/*.inc) $(GEN)/app_name.h
 	@mkdir -p $(@D)

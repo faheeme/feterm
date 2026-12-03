@@ -4,7 +4,12 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #ifdef __APPLE__
 #include <limits.h>
 #include <mach-o/dyld.h>
@@ -103,6 +108,44 @@ void os_mark_from_internet(const char *path)
 void os_harden_process(void)
 {
     /* The DLL/exe search-order planting this guards against is Windows-specific. */
+}
+
+static void put_why(char *why, size_t whysz, const char *msg)
+{
+    if (why != nullptr && whysz > 0) {
+        (void)str_copy(why, whysz, msg);
+    }
+}
+
+te_err os_private_file(int fd, char *why, size_t whysz)
+{
+    struct stat st = { 0 };
+    if (fd < 0 || fstat(fd, &st) != 0) {
+        put_why(why, whysz, "cannot check it");
+        return TE_ERR_IO;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        put_why(why, whysz, "not a regular file");
+        return TE_ERR_PERM;
+    }
+    if (st.st_uid != getuid()) {
+        put_why(why, whysz, "not owned by you");
+        return TE_ERR_PERM;
+    }
+    if ((st.st_mode & 07177) != 0) {
+        put_why(why, whysz, "its mode must be 0600 or 0400: chmod 600 it");
+        return TE_ERR_PERM;
+    }
+    return TE_OK;
+}
+
+void os_no_core_dumps(void)
+{
+    struct rlimit rl = { .rlim_cur = 0, .rlim_max = 0 };
+    (void)setrlimit(RLIMIT_CORE, &rl);
+#ifdef __linux__
+    (void)prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L);
+#endif
 }
 
 bool os_hostname(char *out, size_t outsz)

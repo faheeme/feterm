@@ -24,7 +24,10 @@ typedef struct te_pane_session {
     te_session      s;
     te_session_eff  eff;
     te_launch       launch;         /* the command, kept for reconnecting */
+    bool            felogin;        /* opened with FeLogin: reconnects log in again */
 } te_pane_session;
+
+struct te_felogin;
 
 typedef struct te_pane {
     uint32_t        id;
@@ -66,6 +69,7 @@ typedef struct te_pane {
     bool            disconnected;   /* the connection dropped; the pane waits to reconnect */
     uint64_t        reconnect_at_ms;/* automatic reconnect due (0: waiting for the user) */
     uint32_t        reconnect_tries;
+    struct te_felogin *felogin;     /* a FeLogin login in progress (owned, wiped on free), or nullptr */
 } te_pane;
 
 typedef struct te_pane_spawn {
