@@ -1,5 +1,5 @@
 Name:           feterm
-Version:        0.6.0
+Version:        0.6.1
 Release:        1%{?dist}
 Summary:        Modern terminal emulator with network-device syntax highlighting
 License:        MIT
@@ -46,6 +46,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.gitlab.faheeme.%{n
 %config(noreplace) %{_sysconfdir}/dnf/repos.override.d/50-feterm.repo
 
 %changelog
+* Thu Dec 03 2026 Faheem Essack <faheem.essack@gmail.com> - 0.6.1-1
+- Fix a test that read an uninitialised dialog (failed Ubuntu builds of 0.6.0)
+
 * Thu Dec 03 2026 Faheem Essack <faheem.essack@gmail.com> - 0.6.0-1
 - Ocean highlight colours with light-theme variants; addresses after a BGP
   status letter highlight; Snippets sidebar tab; paste and text selection
