@@ -79,6 +79,8 @@ bool form_checked(const te_form *f, int id);
 te_form_result form_key(te_form *f, te_key key, uint32_t mods);
 te_form_result form_text(te_form *f, const char *utf8);    /* typed or pasted text */
 te_form_result form_click(te_form *f, float x, float y, const te_painter *p);
+/* Index of the text-like field (text, number, secret, multi-line) under the point, or -1. */
+int form_field_at(const te_form *f, float x, float y, const te_painter *p);
 
 void form_layout(te_form *f, const te_painter *p, float win_w, float win_h);
 void form_draw(const te_form *f, const te_painter *p, const te_ui_colors *c);

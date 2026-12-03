@@ -585,6 +585,30 @@ te_form_result form_click(te_form *f, float x, float y, const te_painter *p)
     return TE_FORM_NONE;
 }
 
+int form_field_at(const te_form *f, float x, float y, const te_painter *p)
+{
+    if (!f->open || x < f->x || x >= f->x + f->w || y < f->y || y >= f->y + f->h) {
+        return -1;
+    }
+    form_geo g = geometry(f, p);
+    float fx = f->x + PAD(p) + g.label_w;
+    float top = g.fields_top;
+    for (size_t i = 0; i < f->n; i++) {
+        const te_form_field *fl = &f->f[i];
+        if (fl->hidden) {
+            continue;
+        }
+        float h = field_h(f, p, fl);
+        if (y >= top && y < top + h) {
+            bool text = fl->kind == TE_FIELD_TEXT || fl->kind == TE_FIELD_NUMBER || fl->kind == TE_FIELD_SECRET ||
+                        fl->kind == TE_FIELD_MULTILINE;
+            return text && x >= fx ? (int)i : -1;
+        }
+        top += h;
+    }
+    return -1;
+}
+
 static void draw_wrapped(const te_painter *p, float x, float y, const char *msg, size_t cols, uint32_t rgb)
 {
     char line[512] = { 0 };

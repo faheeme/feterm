@@ -105,6 +105,27 @@ static void test_multiline_field(void)
     f.focus = 1;
     CHECK(form_text(&f, "a\nb") == TE_FORM_CHANGED && strcmp(one->value, "ab") == 0);   /* single line drops \n */
     CHECK(form_key(&f, TE_KEY_ENTER, 0) == TE_FORM_SUBMIT);
+
+    /* A pasted block lands whole at the cursor, CR LF and tabs included. */
+    fl->value[0] = '\0';
+    fl->cursor = 0;
+    f.focus = 0;
+    CHECK(form_text(&f, "conf t\r\ninterface Gi1/0/1\r\n\tdescription uplink\r\nend") == TE_FORM_CHANGED);
+    CHECK(strcmp(fl->value, "conf t\ninterface Gi1/0/1\n\tdescription uplink\nend") == 0);
+
+    /* The text field under a point: both fields are found; labels and buttons are not fields. */
+    te_painter p = { .cell_w = 8.0f, .cell_h = 16.0f, .scale = 1.0f };
+    form_layout(&f, &p, 1200.0f, 700.0f);
+    bool saw[2] = { false, false };
+    for (float y = f.y; y < f.y + f.h; y += 2.0f) {
+        int i = form_field_at(&f, f.x + f.w - 20.0f, y, &p);
+        CHECK(i >= -1 && i <= 1);
+        if (i >= 0) saw[i] = true;
+        CHECK(form_field_at(&f, f.x + 4.0f, y, &p) == -1);
+    }
+    CHECK(saw[0] && saw[1]);
+    CHECK(form_field_at(&f, f.x + f.w - 20.0f, f.y + f.h - 8.0f, &p) == -1);   /* the button row */
+    CHECK(form_field_at(&f, f.x - 5.0f, f.y + 50.0f, &p) == -1);               /* outside */
 }
 
 static size_t g_snip_sends;

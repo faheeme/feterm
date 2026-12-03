@@ -397,8 +397,10 @@ The Snippets tab (Ctrl+Shift+3) keeps commands you send often, in folders.
 - **Placeholders:** write `{name}` where a value changes, e.g. `interface {if}`. Before
   sending, a small form asks for each one; the values are remembered until FeTerm closes.
   `{{` and `}}` send a literal brace. A value can't add a line or an escape sequence.
-- **Editing:** "+ Snippet", or right-click → Edit. The command box takes several lines (Enter
-  starts a new one, Ctrl+Enter or Cmd+Enter saves). Type in the tab to filter by name,
+- **Editing:** "+ Snippet", or right-click → Edit. The Command(s) box takes one or more
+  commands, one per line (Enter starts a new one, Ctrl+Enter or Cmd+Enter saves). Paste with
+  Ctrl+V, Shift+Insert, Ctrl+Shift+V or the paste mouse button; this works in every sidebar
+  dialog. Type in the tab to filter by name,
   description or command.
 
 Snippets are plain files, the same on every system: `~/.config/feterm/snippets/<folder>/<name>.ini`

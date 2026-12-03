@@ -461,8 +461,8 @@ static void open_edit_form(te_snippets *sn, int purpose, const te_snippet *s, co
 {
     form_init(sn->form, purpose, title, "Save");
     (void)str_copy(sn->form->message, sizeof sn->form->message,
-                   "Write {name} where a value should be asked for before sending. Enter starts a new line; "
-                   TE_MOD_LINK_NAME "+Enter saves.");
+                   "Enter one or more commands, one per line. Write {name} where a value should be asked for "
+                   "before sending. " TE_MOD_LINK_NAME "+Enter saves.");
     te_form_field *fl = form_add(sn->form, FD_NAME, TE_FIELD_TEXT, "Name", s->name);
     if (fl != nullptr) fl->maxlen = TE_SESS_NAME_MAX;
     form_set_choices(form_add(sn->form, FD_FOLDER, TE_FIELD_CHOICE, "Folder", nullptr), sn->folder_choices,
@@ -472,10 +472,10 @@ static void open_edit_form(te_snippets *sn, int purpose, const te_snippet *s, co
         fl->maxlen = TE_SNIP_DESC_MAX;
         (void)str_copy(fl->placeholder, sizeof fl->placeholder, "optional");
     }
-    fl = form_add(sn->form, FD_COMMAND, TE_FIELD_MULTILINE, "Command", s->command);
+    fl = form_add(sn->form, FD_COMMAND, TE_FIELD_MULTILINE, "Command(s)", s->command);
     if (fl != nullptr) {
         fl->maxlen = TE_SNIP_CMD_MAX;
-        (void)str_copy(fl->placeholder, sizeof fl->placeholder, "show ip bgp {prefix}");
+        (void)str_copy(fl->placeholder, sizeof fl->placeholder, "One command per line, e.g. show ip bgp {prefix}");
     }
     fl = form_add(sn->form, FD_ENTER, TE_FIELD_CHECK, "Press Enter", nullptr);
     if (fl != nullptr) fl->checked = s->enter;
@@ -1057,7 +1057,6 @@ void snippets_draw(const te_snippets *sn, const te_painter *p, const te_ui_color
             ui_rect(p, TE_LAYER_BASE, sn->x, ry, sn->w, rh, c->hover, 0.6f);
         }
         uint32_t fg = selected && focused ? c->sel_fg : c->fg;
-        uint32_t dim = selected && focused ? c->sel_fg : c->muted;
         float tyy = ry + (rh - p->cell_h) / 2.0f;
         size_t indent = 1 + (size_t)n->depth * 2;
         float x = sn->x + (float)indent * p->cell_w;
@@ -1070,13 +1069,6 @@ void snippets_draw(const te_snippets *sn, const te_painter *p, const te_ui_color
         ui_text(p, TE_LAYER_BASE, x, tyy, "\xe2\x80\xba", 1, c->accent, true);   /* › */
         size_t name_room = room > 3 ? room - 3 : 1;
         ui_text(p, TE_LAYER_BASE, x + p->cell_w * 2.0f, tyy, n->name, name_room, fg, false);
-        /* The first line of the command after the name, if there is room. */
-        size_t used = ui_text_cols(n->name) + 2;
-        if (n->snip != nullptr && name_room > used + 4) {
-            char first[160] = { 0 };
-            snippet_first_line(n->snip->command, first, sizeof first);
-            ui_text(p, TE_LAYER_BASE, x + p->cell_w * (float)(2 + used), tyy, first, name_room - used, dim, false);
-        }
     }
     if (sn->nvis > fit && fit > 0) {
         float track = tree_bottom(sn) - top;

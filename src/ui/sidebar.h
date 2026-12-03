@@ -118,6 +118,9 @@ bool sidebar_motion(te_sidebar *sb, float x, float y, bool left_down);
 bool sidebar_wheel(te_sidebar *sb, float x, float y, float dy);
 bool sidebar_key(te_sidebar *sb, te_key key, uint32_t cp, uint32_t mods);
 bool sidebar_text(te_sidebar *sb, const char *utf8);
+/* A paste-button click at x, y while a dialog is open: if it is on a text field, focus it
+ * (cursor at the click) and return true, so the caller pastes there. */
+bool sidebar_paste_target(te_sidebar *sb, float x, float y);
 
 void sidebar_toggle(te_sidebar *sb);
 void sidebar_show_tab(te_sidebar *sb, te_sb_tab tab);

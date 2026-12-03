@@ -1648,6 +1648,17 @@ bool sidebar_key(te_sidebar *sb, te_key key, uint32_t cp, uint32_t mods)
     }
 }
 
+bool sidebar_paste_target(te_sidebar *sb, float x, float y)
+{
+    te_painter p = metrics(sb);
+    int i = sb->form.open ? form_field_at(&sb->form, x, y, &p) : -1;
+    if (i < 0) {
+        return false;
+    }
+    (void)form_click(&sb->form, x, y, &p);   /* a text field: focus and place the cursor, nothing else */
+    return sb->form.open && sb->form.focus == i;
+}
+
 bool sidebar_text(te_sidebar *sb, const char *utf8)
 {
     if (sb->form.open) {

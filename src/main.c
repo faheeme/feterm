@@ -1791,8 +1791,15 @@ static void on_key(app *a, const te_event *ev)
         return;
     }
     if (sidebar_captures(&a->sb)) {
-        /* A menu or dialog is open: it gets everything (paste goes into the field). */
+        /* A menu or dialog is open: it gets everything (paste goes into the field). A dialog
+         * is not a terminal, so the usual Ctrl+V and Shift+Insert paste there too. */
         te_action pa = keymap_lookup(&a->cfg.keys, ev->key.key, ev->key.cp, kmods);
+        bool ctrl_v = ev->key.key == TE_KEY_CHAR && (ev->key.cp == 'v' || ev->key.cp == 'V') &&
+                      (kmods & (TE_MOD_CTRL | TE_MOD_SUPER)) != 0 && (kmods & TE_MOD_ALT) == 0;
+        bool shift_ins = ev->key.key == TE_KEY_INSERT && (kmods & (TE_MOD_CTRL | TE_MOD_ALT | TE_MOD_SUPER | TE_MOD_SHIFT)) == TE_MOD_SHIFT;
+        if (a->sb.form.open && (ctrl_v || shift_ins)) {
+            pa = TE_ACT_PASTE;
+        }
         if (pa == TE_ACT_PASTE || pa == TE_ACT_PASTE_PRIMARY) {
             char *clip = pa == TE_ACT_PASTE ? plat_clipboard_get(a->plat) : plat_primary_get(a->plat);
             if (clip != nullptr) {
@@ -2535,6 +2542,21 @@ static void on_button(app *a, const te_event *ev)
                     (sidebar_contains(&a->sb, ev->button.x, ev->button.y) ||
                      sidebar_on_edge(&a->sb, ev->button.x, ev->button.y)))) {
         int sbtn = b == TE_MB_LEFT ? 0 : (b == TE_MB_MIDDLE ? 1 : 2);
+        if (ev->button.down && a->sb.form.open && is_paste_button(a, b) &&
+            sidebar_paste_target(&a->sb, ev->button.x, ev->button.y)) {
+            /* The paste button on a dialog's text field: the selection, else the clipboard. */
+            char *clip = plat_primary_get(a->plat);
+            if (clip == nullptr || clip[0] == '\0') {
+                TE_FREE(clip);
+                clip = plat_clipboard_get(a->plat);
+            }
+            if (clip != nullptr) {
+                (void)sidebar_text(&a->sb, clip);
+                TE_FREE(clip);
+            }
+            a->need_render = true;
+            return;
+        }
         (void)sidebar_button(&a->sb, ev->button.x, ev->button.y, sbtn, ev->button.down, ev->button.clicks,
                              ev->button.mods);
         if (sidebar_take_layout_change(&a->sb)) {
