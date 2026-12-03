@@ -173,6 +173,7 @@ void sidebar_layout(te_sidebar *sb, const te_painter *p, float win_w, float win_
     }
     float hh = (float)(int)(sb->cell_h * 1.6f + 0.5f);
     files_layout(&sb->files, p, sb->x, hh, sb->w - sb->scale, win_h - hh, win_w, win_h);
+    snippets_layout(&sb->snips, p, sb->x, hh, sb->w - sb->scale, win_h - hh, win_w, win_h);
 }
 
 /* Dialog geometry is needed for clicks as soon as a dialog opens. */
@@ -415,7 +416,7 @@ static void after_store_change(te_sidebar *sb)
 /* Lifecycle */
 
 void sidebar_init(te_sidebar *sb, const char *sessions_root, const te_sidebar_host *host,
-                  const te_files_host *files_host)
+                  const te_files_host *files_host, const char *snippets_root, const te_snippets_host *snip_host)
 {
     memset(sb, 0, sizeof *sb);
     sb->host = *host;
@@ -433,6 +434,7 @@ void sidebar_init(te_sidebar *sb, const char *sessions_root, const te_sidebar_ho
     init_baud_choices();
     te_files_host none = { 0 };
     files_init(&sb->files, &sb->menu, &sb->form, files_host != nullptr ? files_host : &none);
+    snippets_init(&sb->snips, &sb->menu, &sb->form, snippets_root, snip_host);
     sb->store_ok = sessions_root != nullptr && store_open(&sb->store, sessions_root) == TE_OK;
     if (!sb->store_ok) {
         LOG_W("sessions folder unavailable; the session manager is read-only and empty");
@@ -444,6 +446,7 @@ void sidebar_init(te_sidebar *sb, const char *sessions_root, const te_sidebar_ho
 void sidebar_destroy(te_sidebar *sb)
 {
     files_destroy(&sb->files);
+    snippets_destroy(&sb->snips);
     store_close(&sb->store);
     TE_FREE(sb->vis);
     sb->nvis = 0;
@@ -471,6 +474,7 @@ void sidebar_reload(te_sidebar *sb)
     if (sb->store_ok && store_reload(&sb->store) == TE_OK) {
         after_store_change(sb);
     }
+    snippets_reload(&sb->snips);
 }
 
 void sidebar_live_begin(te_sidebar *sb)
@@ -510,7 +514,9 @@ void sidebar_show_tab(te_sidebar *sb, te_sb_tab tab)
     }
     sb->tab = tab;
     sb->focused = true;
-    if (sb->sel < 0 && sb->nvis > 0) {
+    if (tab == TE_SB_SNIPPETS) {
+        snippets_focus(&sb->snips);
+    } else if (sb->sel < 0 && sb->nvis > 0) {
         select_node(sb, sb->vis[0]);
     }
 }
@@ -804,6 +810,11 @@ static void new_session_in(te_sidebar *sb, const char *folder)
 
 static void run_menu(te_sidebar *sb, int id)
 {
+    if (id >= TE_SNIPPETS_MENU_BASE) {
+        snippets_menu(&sb->snips, id);
+        relayout_form(sb);
+        return;
+    }
     if (id >= TE_FILES_MENU_BASE) {
         files_menu(&sb->files, id);
         relayout_form(sb);
@@ -1030,6 +1041,10 @@ bool quick_parse(te_sess_type type, const char *target, te_session *out)
 static void submit_form(te_sidebar *sb)
 {
     te_form *f = &sb->form;
+    if (f->purpose >= TE_SNIPPETS_MENU_BASE) {
+        snippets_submit(&sb->snips);
+        return;
+    }
     if (f->purpose >= TE_FILES_MENU_BASE) {
         files_submit(&sb->files);
         return;
@@ -1199,9 +1214,9 @@ static void handle_form_result(te_sidebar *sb, te_form_result r)
 {
     if (r == TE_FORM_SUBMIT) {
         submit_form(sb);
-    } else if (r == TE_FORM_CHANGED) {
+    } else if (r == TE_FORM_CHANGED && sb->form.purpose < TE_FILES_MENU_BASE) {
         update_session_form(sb);
-    } else if (r == TE_FORM_CANCEL && sb->form.purpose >= TE_FILES_MENU_BASE) {
+    } else if (r == TE_FORM_CANCEL && sb->form.purpose >= TE_FILES_MENU_BASE && sb->form.purpose < TE_SNIPPETS_MENU_BASE) {
         files_cancel(&sb->files);   /* e.g. answer "cancel" to a login question */
     }
     relayout_form(sb);   /* fields may have appeared or an error line been added */
@@ -1259,21 +1274,19 @@ static te_painter metrics(const te_sidebar *sb)
     return (te_painter){ .cell_w = sb->cell_w, .cell_h = sb->cell_h, .scale = sb->scale };
 }
 
-/* Tabs in the header: returns 0 Sessions, 1 Files, 2 the collapse button, -1 none. */
+/* Tabs in the header: returns the te_sb_tab, TE_SB_TAB_COUNT for the collapse button, -1 none. */
 static int header_hit(const te_sidebar *sb, float x)
 {
     float lx = x - sb->x;
-    float tab_w = (float)(int)((sb->w - sb->cell_w * 3.0f) / 2.0f);
+    float tab_w = (float)(int)((sb->w - sb->cell_w * 3.0f) / (float)TE_SB_TAB_COUNT);
     if (lx >= sb->w - sb->cell_w * 3.0f) {
-        return 2;
+        return TE_SB_TAB_COUNT;
     }
-    if (lx >= 0.0f && lx < tab_w) {
-        return 0;
+    if (lx < 0.0f || tab_w <= 0.0f) {
+        return -1;
     }
-    if (lx >= tab_w && lx < 2.0f * tab_w) {
-        return 1;
-    }
-    return -1;
+    int t = (int)(lx / tab_w);
+    return t < TE_SB_TAB_COUNT ? t : -1;
 }
 
 /* Toolbar buttons at the bottom: 0 new session, 1 new folder, 2 quick connect, -1 none. */
@@ -1316,7 +1329,9 @@ bool sidebar_button(te_sidebar *sb, float x, float y, int button, bool down, uin
     sb->mouse_y = y;
     if (sb->form.open) {
         if (down && button == 0) {
-            handle_form_result(sb, form_click(&sb->form, x, y, &p));
+            handle_form_result(sb, form_press(&sb->form, x, y, &p, mods));
+        } else if (!down && button == 0) {
+            form_release(&sb->form);
         }
         return true;
     }
@@ -1385,11 +1400,17 @@ bool sidebar_button(te_sidebar *sb, float x, float y, int button, bool down, uin
     }
     if (y < header_h(sb)) {
         int h = header_hit(sb, x);
-        if (h == 2) {
+        if (h == TE_SB_TAB_COUNT) {
             sidebar_toggle(sb);
         } else if (h >= 0) {
             sb->tab = (te_sb_tab)h;
+            if (sb->tab == TE_SB_SNIPPETS) snippets_focus(&sb->snips);
         }
+        return true;
+    }
+    if (sb->tab == TE_SB_SNIPPETS) {
+        (void)snippets_button(&sb->snips, x, y, button, down, clicks, mods);
+        relayout_form(sb);
         return true;
     }
     if (sb->tab == TE_SB_FILES) {
@@ -1447,6 +1468,11 @@ bool sidebar_motion(te_sidebar *sb, float x, float y, bool left_down)
     sb->mouse_x = x;
     sb->mouse_y = y;
     if (sb->form.open) {
+        if (left_down) {
+            (void)form_drag(&sb->form, x, y, &p);   /* selecting text in a field */
+        } else {
+            form_release(&sb->form);
+        }
         return true;
     }
     if (sb->menu.open) {
@@ -1476,6 +1502,9 @@ bool sidebar_motion(te_sidebar *sb, float x, float y, bool left_down)
     if (sb->visible && sb->tab == TE_SB_FILES) {
         files_motion(&sb->files, x, sidebar_contains(sb, x, y) ? y : -1.0f);
     }
+    if (sb->visible && sb->tab == TE_SB_SNIPPETS) {
+        snippets_motion(&sb->snips, x, sidebar_contains(sb, x, y) ? y : -1.0f);
+    }
     int h = sidebar_contains(sb, x, y) && sb->visible && sb->tab == TE_SB_SESSIONS ? node_at(sb, x, y) : -1;
     sb->hover = h;
     return sidebar_contains(sb, x, y);
@@ -1491,6 +1520,9 @@ bool sidebar_wheel(te_sidebar *sb, float x, float y, float dy)
     }
     if (sb->tab == TE_SB_FILES) {
         return files_wheel(&sb->files, dy);
+    }
+    if (sb->tab == TE_SB_SNIPPETS) {
+        return snippets_wheel(&sb->snips, dy);
     }
     size_t fit = rows_fit(sb);
     size_t max = sb->nvis > fit ? sb->nvis - fit : 0;
@@ -1517,9 +1549,26 @@ static void move_sel(te_sidebar *sb, int dir)
 
 bool sidebar_key(te_sidebar *sb, te_key key, uint32_t cp, uint32_t mods)
 {
-    (void)cp;
     te_painter p = metrics(sb);
     if (sb->form.open) {
+        /* Ctrl+A / C / X (Cmd on macOS): select all, copy, cut. */
+        bool cmd = key == TE_KEY_CHAR && (mods & (TE_MOD_CTRL | TE_MOD_SUPER)) != 0 && (mods & TE_MOD_ALT) == 0;
+        uint32_t lc = cp >= 'A' && cp <= 'Z' ? cp + 32u : cp;
+        if (cmd && lc == 'a') {
+            form_select_all(&sb->form);
+            return true;
+        }
+        if (cmd && (lc == 'c' || lc == 'x')) {
+            char text[TE_FORM_VALUE_MAX] = { 0 };
+            if (form_selection(&sb->form, text, sizeof text) && sb->host.copy != nullptr) {
+                sb->host.copy(sb->host.user, text);
+                if (lc == 'x') {
+                    (void)form_delete_selection(&sb->form);
+                }
+            }
+            explicit_bzero(text, sizeof text);
+            return true;
+        }
         handle_form_result(sb, form_key(&sb->form, key, mods));
         return true;
     }
@@ -1541,6 +1590,13 @@ bool sidebar_key(te_sidebar *sb, te_key key, uint32_t cp, uint32_t mods)
             return true;
         }
         (void)files_key(&sb->files, key, mods);
+        relayout_form(sb);
+        return true;
+    }
+    if (sb->tab == TE_SB_SNIPPETS) {
+        if (!snippets_key(&sb->snips, key, mods)) {
+            sb->focused = false;   /* Esc with an empty filter */
+        }
         relayout_form(sb);
         return true;
     }
@@ -1616,6 +1672,17 @@ bool sidebar_key(te_sidebar *sb, te_key key, uint32_t cp, uint32_t mods)
     }
 }
 
+bool sidebar_paste_target(te_sidebar *sb, float x, float y)
+{
+    te_painter p = metrics(sb);
+    int i = sb->form.open ? form_field_at(&sb->form, x, y, &p) : -1;
+    if (i < 0) {
+        return false;
+    }
+    (void)form_click(&sb->form, x, y, &p);   /* a text field: focus and place the cursor, nothing else */
+    return sb->form.open && sb->form.focus == i;
+}
+
 bool sidebar_text(te_sidebar *sb, const char *utf8)
 {
     if (sb->form.open) {
@@ -1625,8 +1692,12 @@ bool sidebar_text(te_sidebar *sb, const char *utf8)
     if (sb->menu.open) {
         return true;
     }
-    if (!sb->focused || !sb->visible || sb->tab != TE_SB_SESSIONS) {
+    if (!sb->focused || !sb->visible || sb->tab == TE_SB_FILES) {
         return false;
+    }
+    if (sb->tab == TE_SB_SNIPPETS) {
+        snippets_text(&sb->snips, utf8);
+        return true;
     }
     size_t len = strlen(sb->filter);
     size_t add = strnlen(utf8, 64);
@@ -1682,10 +1753,10 @@ static void draw_collapsed(const te_sidebar *sb, const te_painter *p, const te_u
 static void draw_header(const te_sidebar *sb, const te_painter *p, const te_ui_colors *c)
 {
     float hh = header_h(sb);
-    float tab_w = (float)(int)((sb->w - p->cell_w * 3.0f) / 2.0f);
+    float tab_w = (float)(int)((sb->w - p->cell_w * 3.0f) / (float)TE_SB_TAB_COUNT);
     ui_rect(p, TE_LAYER_BASE, sb->x, 0.0f, sb->w, hh, c->bg_alt, 1.0f);
-    static const char *const names[] = { "Sessions", "Files" };
-    for (int i = 0; i < 2; i++) {
+    static const char *const names[TE_SB_TAB_COUNT] = { "Sessions", "Files", "Snippets" };
+    for (int i = 0; i < TE_SB_TAB_COUNT; i++) {
         float tx = sb->x + (float)i * tab_w;
         bool active = (int)sb->tab == i;
         if (active) {
@@ -1837,6 +1908,8 @@ void sidebar_draw(const te_sidebar *sb, const te_painter *p, const te_ui_colors 
         draw_header(sb, p, c);
         if (sb->tab == TE_SB_SESSIONS) {
             draw_sessions(sb, p, c);
+        } else if (sb->tab == TE_SB_SNIPPETS) {
+            snippets_draw(&sb->snips, p, c, sb->focused);
         } else {
             files_draw(&sb->files, p, c);
         }

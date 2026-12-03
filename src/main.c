@@ -1339,6 +1339,59 @@ static void paste_text(app *a, char *text)
     TE_FREE(text);
 }
 
+/* ------------------------------------------------------------------------- */
+/* Snippets */
+
+static bool snip_target(const te_pane *p)
+{
+    return p != nullptr && !p->exited && !p->disconnected;
+}
+
+static size_t snip_targets(app *a, te_snip_scope scope, te_pane **out, size_t max)
+{
+    te_pane *list[MAX_PANES] = { 0 };
+    size_t n = 0;
+    if (scope == TE_SNIP_TO_PANE) {
+        list[0] = focus_pane(a);
+        n = list[0] != nullptr ? 1 : 0;
+    } else if (scope == TE_SNIP_TO_TAB) {
+        te_tab *t = layout_active(&a->layout);
+        n = t != nullptr ? layout_tab_panes(t, list, TE_ARRAY_LEN(list)) : 0;
+    } else {
+        n = layout_all_panes(&a->layout, list, TE_ARRAY_LEN(list));
+    }
+    size_t k = 0;
+    for (size_t i = 0; i < n && k < max; i++) {
+        if (snip_target(list[i])) {
+            out[k++] = list[i];
+        }
+    }
+    return k;
+}
+
+static size_t host_snip_count(void *user, te_snip_scope scope)
+{
+    te_pane *list[MAX_PANES] = { 0 };
+    return snip_targets(user, scope, list, TE_ARRAY_LEN(list));
+}
+
+/* Lines go as one paste (bracketed when the program asked for it); Enter goes after it,
+ * outside the brackets, so the last line runs. */
+static size_t host_snip_send(void *user, const char *text, bool enter, te_snip_scope scope)
+{
+    app *a = user;
+    te_pane *list[MAX_PANES] = { 0 };
+    size_t n = snip_targets(a, scope, list, TE_ARRAY_LEN(list));
+    for (size_t i = 0; i < n; i++) {
+        paste_now(a, list[i], text);
+        if (enter) {
+            pane_queue(list[i], "\r", 1);
+        }
+    }
+    a->need_render = true;
+    return n;
+}
+
 static void modal_answer(app *a, bool yes)
 {
     te_pane *p = pane_by_id(a, a->paste_pane_id);
@@ -1679,6 +1732,7 @@ static void do_action(app *a, te_action act)
     case TE_ACT_TOGGLE_SIDEBAR:   sidebar_toggle(&a->sb); break;
     case TE_ACT_SIDEBAR_SESSIONS: sidebar_show_tab(&a->sb, TE_SB_SESSIONS); break;
     case TE_ACT_SIDEBAR_FILES:    sidebar_show_tab(&a->sb, TE_SB_FILES); break;
+    case TE_ACT_SIDEBAR_SNIPPETS: sidebar_show_tab(&a->sb, TE_SB_SNIPPETS); break;
     case TE_ACT_QUICK_CONNECT:    layout_sidebar(a); sidebar_quick_connect(&a->sb); break;
     case TE_ACT_SEND_BREAK:       send_break(a); break;
     case TE_ACT_NONE:
@@ -1737,8 +1791,15 @@ static void on_key(app *a, const te_event *ev)
         return;
     }
     if (sidebar_captures(&a->sb)) {
-        /* A menu or dialog is open: it gets everything (paste goes into the field). */
+        /* A menu or dialog is open: it gets everything (paste goes into the field). A dialog
+         * is not a terminal, so the usual Ctrl+V and Shift+Insert paste there too. */
         te_action pa = keymap_lookup(&a->cfg.keys, ev->key.key, ev->key.cp, kmods);
+        bool ctrl_v = ev->key.key == TE_KEY_CHAR && (ev->key.cp == 'v' || ev->key.cp == 'V') &&
+                      (kmods & (TE_MOD_CTRL | TE_MOD_SUPER)) != 0 && (kmods & TE_MOD_ALT) == 0;
+        bool shift_ins = ev->key.key == TE_KEY_INSERT && (kmods & (TE_MOD_CTRL | TE_MOD_ALT | TE_MOD_SUPER | TE_MOD_SHIFT)) == TE_MOD_SHIFT;
+        if (a->sb.form.open && (ctrl_v || shift_ins)) {
+            pa = TE_ACT_PASTE;
+        }
         if (pa == TE_ACT_PASTE || pa == TE_ACT_PASTE_PRIMARY) {
             char *clip = pa == TE_ACT_PASTE ? plat_clipboard_get(a->plat) : plat_primary_get(a->plat);
             if (clip != nullptr) {
@@ -2481,6 +2542,21 @@ static void on_button(app *a, const te_event *ev)
                     (sidebar_contains(&a->sb, ev->button.x, ev->button.y) ||
                      sidebar_on_edge(&a->sb, ev->button.x, ev->button.y)))) {
         int sbtn = b == TE_MB_LEFT ? 0 : (b == TE_MB_MIDDLE ? 1 : 2);
+        if (ev->button.down && a->sb.form.open && is_paste_button(a, b) &&
+            sidebar_paste_target(&a->sb, ev->button.x, ev->button.y)) {
+            /* The paste button on a dialog's text field: the selection, else the clipboard. */
+            char *clip = plat_primary_get(a->plat);
+            if (clip == nullptr || clip[0] == '\0') {
+                TE_FREE(clip);
+                clip = plat_clipboard_get(a->plat);
+            }
+            if (clip != nullptr) {
+                (void)sidebar_text(&a->sb, clip);
+                TE_FREE(clip);
+            }
+            a->need_render = true;
+            return;
+        }
         (void)sidebar_button(&a->sb, ev->button.x, ev->button.y, sbtn, ev->button.down, ev->button.clicks,
                              ev->button.mods);
         if (sidebar_take_layout_change(&a->sb)) {
@@ -3399,7 +3475,11 @@ int main(int argc, char **argv)
                          str_fmt(root, sizeof root, "%s/sessions", cfgdir) == TE_OK;
         te_sidebar_host sh = { .user = &a, .connect = host_sb_connect, .toast = host_sb_toast, .copy = host_sb_copy };
         te_files_host fh = { .user = &a, .dialog = host_files_dialog, .toast = host_sb_toast, .copy = host_sb_copy };
-        sidebar_init(&a.sb, have_root ? root : nullptr, &sh, &fh);
+        char sroot[TE_PATH_MAX] = { 0 };
+        bool have_sroot = have_root && str_fmt(sroot, sizeof sroot, "%s/snippets", cfgdir) == TE_OK;
+        te_snippets_host nh = { .user = &a, .send = host_snip_send, .count = host_snip_count, .toast = host_sb_toast,
+                                .copy = host_sb_copy };
+        sidebar_init(&a.sb, have_root ? root : nullptr, &sh, &fh, have_sroot ? sroot : nullptr, &nh);
         sidebar_configure(&a.sb, a.cfg.sidebar_visible, a.cfg.sidebar_right, a.cfg.sidebar_width, true);
         sidebar_set_keymap(&a.sb, &a.cfg.keys);
         a.sb_ready = true;

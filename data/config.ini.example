@@ -184,6 +184,7 @@ theme_next = ctrl+shift+period
 toggle_sidebar = ctrl+shift+b
 sidebar_sessions = ctrl+shift+1
 sidebar_files = ctrl+shift+2
+sidebar_snippets = ctrl+shift+3
 quick_connect = ctrl+shift+n
 ; Serial and Telnet sessions: send a Break (e.g. to reach ROMMON)
 send_break = ctrl+shift+pause, ctrl+pause

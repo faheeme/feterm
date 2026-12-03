@@ -18,6 +18,7 @@
 #define FOLDER_FILE    "_folder.ini"
 #define TMP_PREFIX     ".feterm-tmp-"
 #define FILE_TEXT_MAX  16384
+static_assert(TE_SNIP_FILE_MAX <= FILE_TEXT_MAX);
 #define SCAN_MAX_NAMES 4096           /* entries considered per folder */
 
 typedef struct name_ent {
@@ -152,6 +153,7 @@ static void free_nodes(te_store *st)
 {
     for (size_t i = 0; i < st->len; i++) {
         TE_FREE(st->nodes[i].sess);
+        TE_FREE(st->nodes[i].snip);
     }
     TE_FREE(st->nodes);
     st->len = 0;
@@ -196,14 +198,16 @@ static int cmp_names(const void *a, const void *b)
 typedef struct parse_ctx {
     te_session         *s;
     te_folder_defaults *d;
+    te_snippet         *sn;
 } parse_ctx;
 
 static te_err parse_cb(void *user, const char *section, const char *key, const char *value, const char *path,
                        unsigned line)
 {
     parse_ctx *c = user;
-    te_err rc = c->s != nullptr ? session_parse_kv(c->s, section, key, value)
-                                : folder_parse_kv(c->d, section, key, value);
+    te_err rc = c->sn != nullptr  ? snippet_parse_kv(c->sn, section, key, value)
+                : c->s != nullptr ? session_parse_kv(c->s, section, key, value)
+                                  : folder_parse_kv(c->d, section, key, value);
     if (rc != TE_OK) {
         LOG_W("%s:%u: invalid value for '%s'", path, line, key);
     }
@@ -278,12 +282,46 @@ static te_err list_dir(int dirfd, name_ent **out, size_t *count)
     return TE_OK;
 }
 
+static const char *kind_label(const te_store *st)
+{
+    return st->kind == TE_STORE_SNIPPETS ? "snippets" : "sessions";
+}
+
+/* Load one snippet file into a new node; false stops the scan (out of memory or full). */
+static bool scan_snippet(te_store *st, int dirfd, const char *rel, const char *name, const char *fname,
+                         const char *display, uint8_t depth, int parent)
+{
+    te_snippet *sn = te_calloc(1, sizeof *sn);
+    if (sn == nullptr) {
+        return false;
+    }
+    snippet_defaults(sn);
+    parse_ctx sc = { .sn = sn };
+    if (ini_parse_at(dirfd, fname, display, parse_cb, &sc) != TE_OK) {
+        TE_FREE(sn);
+        return true;
+    }
+    (void)str_copy(sn->name, sizeof sn->name, name);
+    (void)str_copy(sn->folder, sizeof sn->folder, rel);
+    te_store_node *n = push_node(st);
+    if (n == nullptr) {
+        TE_FREE(sn);
+        return false;
+    }
+    n->parent = parent;
+    n->depth = depth;
+    (void)str_copy(n->name, sizeof n->name, name);
+    (void)str_copy(n->path, sizeof n->path, rel);
+    n->snip = sn;
+    return true;
+}
+
 static void scan(te_store *st, int dirfd, const char *rel, uint8_t depth, int parent)
 {
     name_ent *list = nullptr;
     size_t count = 0;
     if (list_dir(dirfd, &list, &count) != TE_OK) {
-        LOG_W("sessions: cannot read folder '%s'", rel[0] != '\0' ? rel : "/");
+        LOG_W("%s: cannot read folder '%s'", kind_label(st), rel[0] != '\0' ? rel : "/");
         return;
     }
     for (size_t i = 0; i < count; i++) {
@@ -309,20 +347,28 @@ static void scan(te_store *st, int dirfd, const char *rel, uint8_t depth, int pa
             if (sub < 0) {
                 continue;
             }
-            (void)str_fmt(display, sizeof display, "%s/%s/" FOLDER_FILE, st->root, child_path);
-            parse_ctx fc = { .d = &st->nodes[idx].fdef };
-            (void)ini_parse_at(sub, FOLDER_FILE, display, parse_cb, &fc);
+            if (st->kind == TE_STORE_SESSIONS) {
+                (void)str_fmt(display, sizeof display, "%s/%s/" FOLDER_FILE, st->root, child_path);
+                parse_ctx fc = { .d = &st->nodes[idx].fdef };
+                (void)ini_parse_at(sub, FOLDER_FILE, display, parse_cb, &fc);
+            }
             scan(st, sub, child_path, (uint8_t)(depth + 1u), idx);
             close(sub);
         } else {
+            char fname[TE_SESS_NAME_MAX + 8] = { 0 };
+            (void)file_name(list[i].name, fname, sizeof fname);
+            (void)str_fmt(display, sizeof display, "%s/%s%s%s", st->root, rel, rel[0] != '\0' ? "/" : "", fname);
+            if (st->kind == TE_STORE_SNIPPETS) {
+                if (!scan_snippet(st, dirfd, rel, list[i].name, fname, display, depth, parent)) {
+                    break;
+                }
+                continue;
+            }
             te_session *s = te_calloc(1, sizeof *s);
             if (s == nullptr) {
                 break;
             }
             session_defaults(s, TE_SESS_SSH);
-            char fname[TE_SESS_NAME_MAX + 8] = { 0 };
-            (void)file_name(list[i].name, fname, sizeof fname);
-            (void)str_fmt(display, sizeof display, "%s/%s%s%s", st->root, rel, rel[0] != '\0' ? "/" : "", fname);
             parse_ctx sc = { .s = s };
             if (ini_parse_at(dirfd, fname, display, parse_cb, &sc) != TE_OK) {
                 TE_FREE(s);
@@ -383,7 +429,7 @@ te_err store_reload(te_store *st)
     }
     TE_FREE(open_paths);
     if (st->truncated) {
-        LOG_W("sessions: only the first %d entries (and %d folder levels) are shown", TE_STORE_MAX_NODES,
+        LOG_W("%s: only the first %d entries (and %d folder levels) are shown", kind_label(st), TE_STORE_MAX_NODES,
               TE_SESS_DEPTH_MAX);
     }
     return TE_OK;
@@ -391,10 +437,16 @@ te_err store_reload(te_store *st)
 
 te_err store_open(te_store *st, const char *root)
 {
+    return store_open_kind(st, root, TE_STORE_SESSIONS);
+}
+
+te_err store_open_kind(te_store *st, const char *root, te_store_kind kind)
+{
     if (st == nullptr || !os_path_is_absolute(root)) {
         return TE_ERR_INVAL;
     }
     memset(st, 0, sizeof *st);
+    st->kind = kind;
     te_err rc = str_copy(st->root, sizeof st->root, root);
     if (rc != TE_OK) {
         return rc;
@@ -432,11 +484,11 @@ te_err store_open(te_store *st, const char *root)
     }
     struct stat sb = { 0 };
     if (lstat(root, &sb) != 0 || !S_ISDIR(sb.st_mode)) {
-        LOG_E("sessions: %s is not a folder", root);
+        LOG_E("%s: %s is not a folder", kind_label(st), root);
         return TE_ERR_INVAL;
     }
     if (sb.st_uid != getuid()) {
-        LOG_E("sessions: %s belongs to another user", root);
+        LOG_E("%s: %s belongs to another user", kind_label(st), root);
         return TE_ERR_PERM;
     }
     return store_reload(st);
@@ -522,23 +574,18 @@ void store_effective(const te_store *st, const te_session *s, te_session_eff *ou
 /* ------------------------------------------------------------------------- */
 /* Changes */
 
-te_err store_save_session(te_store *st, const te_session *s, const char *old_folder, const char *old_name)
+/* Write text as folder/name.ini, replacing old_folder/old_name when given (an edit or rename). */
+static te_err save_text(te_store *st, const char *folder, const char *name, const char *text, const char *old_folder,
+                        const char *old_name)
 {
-    const char *why = nullptr;
-    if (!session_validate(s, &why)) {
-        LOG_W("session not saved: %s", why);
-        return TE_ERR_INVAL;
-    }
     bool replacing = old_name != nullptr && old_folder != nullptr;
-    bool same_place = replacing && strcmp(old_folder, s->folder) == 0 && strcmp(old_name, s->name) == 0;
-    char text[FILE_TEXT_MAX] = { 0 };
+    bool same_place = replacing && strcmp(old_folder, folder) == 0 && strcmp(old_name, name) == 0;
     char fname[TE_SESS_NAME_MAX + 8] = { 0 };
-    te_err rc = session_serialize(s, text, sizeof text);
-    if (rc == TE_OK) rc = file_name(s->name, fname, sizeof fname);
+    te_err rc = file_name(name, fname, sizeof fname);
     if (rc != TE_OK) {
         return rc;
     }
-    int fd = open_rel(st, s->folder, true);
+    int fd = open_rel(st, folder, true);
     if (fd < 0) {
         return errno_to_err(errno);
     }
@@ -556,6 +603,30 @@ te_err store_save_session(te_store *st, const te_session *s, const char *old_fol
         rc = store_reload(st);
     }
     return rc;
+}
+
+te_err store_save_session(te_store *st, const te_session *s, const char *old_folder, const char *old_name)
+{
+    const char *why = nullptr;
+    if (st->kind != TE_STORE_SESSIONS || !session_validate(s, &why)) {
+        LOG_W("session not saved: %s", why != nullptr ? why : "not a session folder");
+        return TE_ERR_INVAL;
+    }
+    char text[FILE_TEXT_MAX] = { 0 };
+    te_err rc = session_serialize(s, text, sizeof text);
+    return rc != TE_OK ? rc : save_text(st, s->folder, s->name, text, old_folder, old_name);
+}
+
+te_err store_save_snippet(te_store *st, const te_snippet *s, const char *old_folder, const char *old_name)
+{
+    const char *why = nullptr;
+    if (st->kind != TE_STORE_SNIPPETS || !snippet_validate(s, &why)) {
+        LOG_W("snippet not saved: %s", why != nullptr ? why : "not a snippet folder");
+        return TE_ERR_INVAL;
+    }
+    char text[FILE_TEXT_MAX] = { 0 };
+    te_err rc = snippet_serialize(s, text, sizeof text);
+    return rc != TE_OK ? rc : save_text(st, s->folder, s->name, text, old_folder, old_name);
 }
 
 te_err store_delete_session(te_store *st, const char *folder, const char *name)
@@ -710,7 +781,7 @@ static te_err remove_tree(int dirfd, const char *name, int depth, bool dry_run)
                 rc = errno_to_err(errno);
             }
         } else {
-            LOG_W("sessions: '%s' is not a FeTerm file; folder not deleted", n);
+            LOG_W("'%s' is not a FeTerm file; folder not deleted", n);
             rc = TE_ERR_EXISTS;
         }
     }

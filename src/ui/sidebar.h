@@ -2,7 +2,7 @@
  * The sidebar: a collapsible panel (left by default, or right) with tabs at
  * the top. The Sessions tab is a SecureCRT-style folder tree of saved
  * sessions with a filter box, drag-to-move, and right-click menus; the Files
- * tab is the remote file explorer.
+ * tab is the remote file explorer; the Snippets tab holds saved commands.
  *
  * The sidebar owns its menus and dialogs. While one is open it captures all
  * input (sidebar_captures). Right-click only ever opens a menu; nothing is
@@ -21,8 +21,9 @@
 #include "ui/form.h"
 #include "ui/menu.h"
 #include "ui/paint.h"
+#include "ui/snippets.h"
 
-typedef enum { TE_SB_SESSIONS, TE_SB_FILES } te_sb_tab;
+typedef enum { TE_SB_SESSIONS, TE_SB_FILES, TE_SB_SNIPPETS, TE_SB_TAB_COUNT } te_sb_tab;
 
 /* Where the sidebar opens a session. */
 typedef enum { TE_SB_OPEN_TAB, TE_SB_OPEN_SPLIT_RIGHT, TE_SB_OPEN_SPLIT_DOWN } te_sb_open;
@@ -81,15 +82,19 @@ typedef struct te_sidebar {
     /* The Files tab */
     te_files         files;
 
+    /* The Snippets tab */
+    te_snippets      snips;
+
     /* Folder list for the dialogs' Folder choice */
     char           (*folder_paths)[TE_SESS_FOLDER_MAX + 1];
     const char     **folder_choices;
     size_t           nfolders;
 } te_sidebar;
 
-/* Loads the session tree from sessions_root. A failure still gives a usable (empty) sidebar. */
+/* Loads the session tree from sessions_root and the snippets from snippets_root (either may be
+ * nullptr). A failure still gives a usable (empty) sidebar. */
 void sidebar_init(te_sidebar *sb, const char *sessions_root, const te_sidebar_host *host,
-                  const te_files_host *files_host);
+                  const te_files_host *files_host, const char *snippets_root, const te_snippets_host *snip_host);
 void sidebar_destroy(te_sidebar *sb);
 /* Apply [sidebar] settings. visible is only taken at startup (first_time). */
 void sidebar_configure(te_sidebar *sb, bool visible, bool right, float width_logical, bool first_time);
@@ -113,6 +118,9 @@ bool sidebar_motion(te_sidebar *sb, float x, float y, bool left_down);
 bool sidebar_wheel(te_sidebar *sb, float x, float y, float dy);
 bool sidebar_key(te_sidebar *sb, te_key key, uint32_t cp, uint32_t mods);
 bool sidebar_text(te_sidebar *sb, const char *utf8);
+/* A paste-button click at x, y while a dialog is open: if it is on a text field, focus it
+ * (cursor at the click) and return true, so the caller pastes there. */
+bool sidebar_paste_target(te_sidebar *sb, float x, float y);
 
 void sidebar_toggle(te_sidebar *sb);
 void sidebar_show_tab(te_sidebar *sb, te_sb_tab tab);
