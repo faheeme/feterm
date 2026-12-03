@@ -48,6 +48,7 @@ typedef enum te_action {
     TE_ACT_TOGGLE_SIDEBAR,
     TE_ACT_SIDEBAR_SESSIONS,
     TE_ACT_SIDEBAR_FILES,
+    TE_ACT_SIDEBAR_SNIPPETS,
     TE_ACT_QUICK_CONNECT,
     TE_ACT_SEND_BREAK,
     TE_ACT_CLONE_TAB,               /* the focused pane's session again, in a new tab */

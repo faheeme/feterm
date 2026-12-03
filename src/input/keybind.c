@@ -44,6 +44,7 @@ static const char *const action_names[TE_ACT_COUNT] = {
     [TE_ACT_TOGGLE_SIDEBAR] = "toggle_sidebar",
     [TE_ACT_SIDEBAR_SESSIONS] = "sidebar_sessions",
     [TE_ACT_SIDEBAR_FILES] = "sidebar_files",
+    [TE_ACT_SIDEBAR_SNIPPETS] = "sidebar_snippets",
     [TE_ACT_QUICK_CONNECT] = "quick_connect",
     [TE_ACT_SEND_BREAK] = "send_break",
     [TE_ACT_CLONE_TAB] = "clone_tab",
@@ -144,6 +145,7 @@ void keymap_defaults(te_keymap *m)
     bind(m, TE_ACT_TOGGLE_SIDEBAR, 0, TE_KEY_CHAR, 'b', cmd);
     bind(m, TE_ACT_SIDEBAR_SESSIONS, 0, TE_KEY_CHAR, '1', cs);
     bind(m, TE_ACT_SIDEBAR_FILES, 0, TE_KEY_CHAR, '2', cs);
+    bind(m, TE_ACT_SIDEBAR_SNIPPETS, 0, TE_KEY_CHAR, '3', cs);
     bind(m, TE_ACT_QUICK_CONNECT, 0, TE_KEY_CHAR, 'n', cs);
     /* Mac keyboards have no Pause key; Ctrl+Pause still works on one that does. */
     bind(m, TE_ACT_SEND_BREAK, 0, TE_KEY_CHAR, 'b', co);
@@ -206,6 +208,7 @@ void keymap_defaults(te_keymap *m)
     bind(m, TE_ACT_TOGGLE_SIDEBAR, 0, TE_KEY_CHAR, 'b', cs);
     bind(m, TE_ACT_SIDEBAR_SESSIONS, 0, TE_KEY_CHAR, '1', cs);
     bind(m, TE_ACT_SIDEBAR_FILES, 0, TE_KEY_CHAR, '2', cs);
+    bind(m, TE_ACT_SIDEBAR_SNIPPETS, 0, TE_KEY_CHAR, '3', cs);
     bind(m, TE_ACT_QUICK_CONNECT, 0, TE_KEY_CHAR, 'n', cs);
     bind(m, TE_ACT_SEND_BREAK, 0, TE_KEY_PAUSE, 0, cs);
     bind(m, TE_ACT_SEND_BREAK, 1, TE_KEY_PAUSE, 0, TE_MOD_CTRL);

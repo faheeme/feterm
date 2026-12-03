@@ -3,6 +3,8 @@
  * number, choice, checkbox) and OK / Cancel buttons. Keyboard: Tab and
  * Shift+Tab (or Up/Down) move between fields, Left/Right or Space change a
  * choice, Enter submits, Esc cancels. Fields and buttons can be clicked.
+ * A multi-line field takes Enter as a new line and Up/Down move between its
+ * lines; Ctrl+Enter (Cmd+Enter on macOS) submits from it.
  *
  * Text editing is UTF-8 aware and bounded: nothing longer than the field's
  * limit is ever accepted, and control characters are dropped.
@@ -16,9 +18,13 @@
 #include "ui/paint.h"
 
 #define TE_FORM_MAX_FIELDS 28
-#define TE_FORM_VALUE_MAX  1024
+#define TE_FORM_VALUE_MAX  4096    /* multi-line fields; single-line ones default to 1023 bytes */
+#define TE_FORM_LINE_MAX   1023
+#define TE_FORM_ML_ROWS    7       /* visible lines of a multi-line field */
 
-typedef enum { TE_FIELD_TEXT, TE_FIELD_NUMBER, TE_FIELD_CHOICE, TE_FIELD_CHECK, TE_FIELD_SECRET } te_field_kind;
+typedef enum {
+    TE_FIELD_TEXT, TE_FIELD_NUMBER, TE_FIELD_CHOICE, TE_FIELD_CHECK, TE_FIELD_SECRET, TE_FIELD_MULTILINE
+} te_field_kind;
 
 typedef struct te_form_field {
     int                 id;
@@ -82,5 +88,8 @@ bool field_insert(te_form_field *fl, const char *utf8);
 void field_backspace(te_form_field *fl);
 void field_delete(te_form_field *fl);
 void field_move(te_form_field *fl, int dir);
+/* Multi-line fields: move the cursor one line up (-1) or down (1), keeping the column.
+ * Returns false at the first or last line. */
+bool field_move_line(te_form_field *fl, int dir);
 
 #endif

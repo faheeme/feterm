@@ -663,7 +663,7 @@ static void test_sidebar_rules(void)
 
     static te_sidebar sb;
     te_sidebar_host host = { .connect = sb_connect };
-    sidebar_init(&sb, sroot, &host, nullptr);
+    sidebar_init(&sb, sroot, &host, nullptr, nullptr, nullptr);
     te_painter p = { .cell_w = 8.0f, .cell_h = 16.0f, .scale = 1.0f, .rect = count_rect, .text = count_text };
     sidebar_configure(&sb, true, false, 280.0f, true);
     sidebar_layout(&sb, &p, 1200.0f, 700.0f);

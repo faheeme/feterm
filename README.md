@@ -13,7 +13,8 @@ reporting, links, scrollback search, reflow, configurable keys, live reload, tab
 panes, the kitty keyboard protocol, desktop notifications, drawn box characters, cursor
 animation, 15 themes, true transparency, and inline images (sixel and kitty graphics).
 The sidebar has a session manager (SSH, Telnet, serial and local sessions in folders, with
-keepalives, anti-idle and reconnect) and a remote file explorer (SFTP, with an SCP fallback).
+keepalives, anti-idle and reconnect), a remote file explorer (SFTP, with an SCP fallback) and
+saved command snippets.
 
 ## Install
 
@@ -262,7 +263,7 @@ feterm [-d DIR] [-c CONFIG] [-T TITLE] [--class ID] [--hold] [-e command args...
 | Ctrl+Shift+. | switch to the next installed theme |
 | Click in the line you are typing | move the cursor there |
 | Ctrl+Shift+B | show / hide the sidebar |
-| Ctrl+Shift+1 / Ctrl+Shift+2 | Sessions / Files tab (keyboard goes to the sidebar; Esc returns) |
+| Ctrl+Shift+1 / 2 / 3 | Sessions / Files / Snippets tab (keyboard goes to the sidebar; Esc returns) |
 | Ctrl+Shift+N | quick connect (SSH, Telnet or serial without saving) |
 | Ctrl+Shift+Pause, Ctrl+Pause | send a Break (serial and Telnet sessions) |
 
@@ -287,7 +288,7 @@ On macOS the defaults use Cmd instead:
 | Cmd+Option+] / [ , Cmd+Option+drag a pane onto another | swap the focused pane with the next / previous pane, or with the one you drop it on |
 | Cmd+Shift+Enter | zoom the focused pane |
 | Cmd+Shift+H / Cmd+Shift+R / Cmd+Shift+. | highlighting / reload configuration / next theme |
-| Cmd+B, Cmd+Shift+1 / 2 | sidebar, Sessions / Files tab |
+| Cmd+B, Cmd+Shift+1 / 2 / 3 | sidebar, Sessions / Files / Snippets tab |
 | Cmd+Shift+N | quick connect |
 | Cmd+Option+B | send a Break (serial and Telnet sessions) |
 | Cmd+Q, Cmd+H, Cmd+M, Ctrl+Cmd+F | quit, hide, minimise, full screen (the standard Mac menu) |
@@ -384,6 +385,36 @@ or press Ctrl+Shift+B to collapse it to a thin strip.
 
 Sessions are plain files: `~/.config/feterm/sessions/<folder>/<name>.ini` (mode 0600). You
 can back them up, sync them, or edit them by hand.
+
+## Snippets
+
+The Snippets tab (Ctrl+Shift+3) keeps commands you send often, in folders.
+- **Sending:** double-click a snippet or press Enter to send it to the focused pane; a single
+  click only selects it. Right-click offers Send to all panes in the tab and Send to all tabs,
+  which ask first and say how many panes will get it. Panes that have exited or lost their
+  connection are skipped. Every line is sent, and Enter after the last one unless you untick
+  "Press Enter".
+- **Placeholders:** write `{name}` where a value changes, e.g. `interface {if}`. Before
+  sending, a small form asks for each one; the values are remembered until FeTerm closes.
+  `{{` and `}}` send a literal brace. A value can't add a line or an escape sequence.
+- **Editing:** "+ Snippet", or right-click → Edit. The command box takes several lines (Enter
+  starts a new one, Ctrl+Enter or Cmd+Enter saves). Type in the tab to filter by name,
+  description or command.
+
+Snippets are plain files, the same on every system: `~/.config/feterm/snippets/<folder>/<name>.ini`
+on Linux and macOS, `%APPDATA%\FeTerm\snippets\` on Windows (mode 0600). Names that Windows
+can't store (`: * ? " < > |`, `CON`, `NUL`, ...) are refused, so the folder can be copied
+between systems.
+
+```ini
+[snippet]
+description = Set an interface description
+command = conf t
+command = interface {if}
+command = description {desc}
+command = end
+enter = true
+```
 
 ## Files
 

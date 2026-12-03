@@ -27,7 +27,7 @@ te_form_field *form_add(te_form *f, int id, te_field_kind kind, const char *labe
     memset(fl, 0, sizeof *fl);
     fl->id = id;
     fl->kind = kind;
-    fl->maxlen = TE_FORM_VALUE_MAX - 1;
+    fl->maxlen = kind == TE_FIELD_MULTILINE ? TE_FORM_VALUE_MAX - 1 : TE_FORM_LINE_MAX;
     (void)str_copy(fl->label, sizeof fl->label, label != nullptr ? label : "");
     if (value != nullptr) {
         (void)str_copy(fl->value, sizeof fl->value, value);
@@ -140,7 +140,14 @@ bool field_insert(te_form_field *fl, const char *utf8)
         if (r == TE_UTF8_MORE) {
             continue;
         }
-        if (r == TE_UTF8_DONE && cp >= 0x20 && cp != 0x7F && !(cp >= 0x80 && cp <= 0x9F) &&
+        bool ml_ctrl = fl->kind == TE_FIELD_MULTILINE && (cp == '\n' || cp == '\t');
+        if (r == TE_UTF8_DONE && fl->kind == TE_FIELD_MULTILINE && cp == '\r') {
+            /* CR LF and lone CR from a paste become one new line. */
+            if (utf8[i + 1] != '\n' && k + 4 < sizeof clean) clean[k++] = '\n';
+            start = i + 1;
+            continue;
+        }
+        if (r == TE_UTF8_DONE && (ml_ctrl || (cp >= 0x20 && cp != 0x7F && !(cp >= 0x80 && cp <= 0x9F))) &&
             (fl->kind != TE_FIELD_NUMBER || (cp >= '0' && cp <= '9'))) {
             size_t len = i + 1 - start;
             memcpy(clean + k, utf8 + start, len);
@@ -200,6 +207,47 @@ void field_move(te_form_field *fl, int dir)
             fl->cursor++;
         }
     }
+}
+
+/* Byte offset where the line holding pos starts. */
+static size_t line_start(const char *v, size_t pos)
+{
+    while (pos > 0 && v[pos - 1] != '\n') pos--;
+    return pos;
+}
+
+/* Byte offset at display column col of the line starting at ls (or its end). */
+static size_t line_at_col(const char *v, size_t ls, size_t col)
+{
+    char line[TE_FORM_VALUE_MAX] = { 0 };
+    size_t len = strcspn(v + ls, "\n");
+    (void)str_copy_n(line, sizeof line, v + ls, len);
+    return ls + ui_text_fit(line, col);
+}
+
+static size_t col_of(const char *v, size_t ls, size_t pos)
+{
+    char before[TE_FORM_VALUE_MAX] = { 0 };
+    (void)str_copy_n(before, sizeof before, v + ls, pos - ls);
+    return ui_text_cols(before);
+}
+
+bool field_move_line(te_form_field *fl, int dir)
+{
+    const char *v = fl->value;
+    size_t cur = strlen(v);
+    if (fl->cursor > cur) fl->cursor = cur;
+    size_t ls = line_start(v, fl->cursor);
+    size_t col = col_of(v, ls, fl->cursor);
+    if (dir < 0) {
+        if (ls == 0) return false;
+        fl->cursor = line_at_col(v, line_start(v, ls - 1), col);
+        return true;
+    }
+    size_t le = ls + strcspn(v + ls, "\n");
+    if (v[le] == '\0') return false;
+    fl->cursor = line_at_col(v, le + 1, col);
+    return true;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -262,12 +310,16 @@ te_form_result form_key(te_form *f, te_key key, uint32_t mods)
         return TE_FORM_NONE;
     }
     te_form_field *fl = f->focus >= 0 && (size_t)f->focus < f->n ? &f->f[f->focus] : nullptr;
-    bool text = fl != nullptr && (fl->kind == TE_FIELD_TEXT || fl->kind == TE_FIELD_NUMBER || fl->kind == TE_FIELD_SECRET);
+    bool ml = fl != nullptr && fl->kind == TE_FIELD_MULTILINE;
+    bool text = fl != nullptr && (fl->kind == TE_FIELD_TEXT || fl->kind == TE_FIELD_NUMBER || fl->kind == TE_FIELD_SECRET || ml);
     switch (key) {
     case TE_KEY_ESCAPE:
         f->open = false;
         return TE_FORM_CANCEL;
     case TE_KEY_ENTER:
+        if (ml && (mods & (TE_MOD_CTRL | TE_MOD_SUPER)) == 0) {
+            return field_insert(fl, "\n") ? TE_FORM_CHANGED : TE_FORM_NONE;
+        }
         if ((size_t)f->focus == f->n + 1) {
             f->open = false;
             return TE_FORM_CANCEL;
@@ -277,10 +329,10 @@ te_form_result form_key(te_form *f, te_key key, uint32_t mods)
         move_focus(f, (mods & TE_MOD_SHIFT) != 0 ? -1 : 1);
         return TE_FORM_NONE;
     case TE_KEY_UP:
-        move_focus(f, -1);
+        if (!ml || !field_move_line(fl, -1)) move_focus(f, -1);
         return TE_FORM_NONE;
     case TE_KEY_DOWN:
-        move_focus(f, 1);
+        if (!ml || !field_move_line(fl, 1)) move_focus(f, 1);
         return TE_FORM_NONE;
     case TE_KEY_LEFT:
         if (text) {
@@ -303,10 +355,16 @@ te_form_result form_key(te_form *f, te_key key, uint32_t mods)
         if ((size_t)f->focus == f->n) f->focus = (int)f->n + 1;
         return TE_FORM_NONE;
     case TE_KEY_HOME:
-        if (text) fl->cursor = 0;
+        if (ml) fl->cursor = line_start(fl->value, TE_MIN(fl->cursor, strlen(fl->value)));
+        else if (text) fl->cursor = 0;
         return TE_FORM_NONE;
     case TE_KEY_END:
-        if (text) fl->cursor = strlen(fl->value);
+        if (ml) {
+            size_t c0 = TE_MIN(fl->cursor, strlen(fl->value));
+            fl->cursor = c0 + strcspn(fl->value + c0, "\n");
+        } else if (text) {
+            fl->cursor = strlen(fl->value);
+        }
         return TE_FORM_NONE;
     case TE_KEY_BACKSPACE:
         if (text) {
@@ -398,6 +456,23 @@ static size_t visible_fields(const te_form *f)
     return v;
 }
 
+/* Extra height of multi-line fields over one row each. */
+static float ml_extra(const te_form *f, const te_painter *p)
+{
+    float e = 0.0f;
+    for (size_t i = 0; i < f->n; i++) {
+        if (!f->f[i].hidden && f->f[i].kind == TE_FIELD_MULTILINE) {
+            e += (float)(TE_FORM_ML_ROWS - 1) * p->cell_h * 1.15f;
+        }
+    }
+    return e;
+}
+
+static float field_h(const te_form *f, const te_painter *p, const te_form_field *fl)
+{
+    return ROW_H(f, p) + (fl->kind == TE_FIELD_MULTILINE ? (float)(TE_FORM_ML_ROWS - 1) * p->cell_h * 1.15f : 0.0f);
+}
+
 void form_layout(te_form *f, const te_painter *p, float win_w, float win_h)
 {
     float maxw = win_w - 2.0f * p->cell_w;
@@ -408,6 +483,7 @@ void form_layout(te_form *f, const te_painter *p, float win_w, float win_h)
     fixed += (float)wrap_lines(f->message, inner) * p->cell_h * 1.2f;
     fixed += f->error[0] != '\0' ? (float)wrap_lines(f->error, inner) * p->cell_h * 1.2f + p->cell_h * 0.4f : 0.0f;
     fixed += p->cell_h * 3.0f;                                    /* buttons */
+    fixed += ml_extra(f, p);
     /* Rows shrink (down to 1.25 lines) before the dialog would overflow the window. */
     size_t nf = visible_fields(f);
     f->row_h = p->cell_h * 1.7f;
@@ -415,7 +491,7 @@ void form_layout(te_form *f, const te_painter *p, float win_w, float win_h)
         float fit = (win_h - p->cell_h - fixed) / (float)nf;
         f->row_h = TE_MAX(fit, p->cell_h * 1.25f);
     }
-    float h = fixed + (float)nf * f->row_h;
+    float h = fixed + (float)nf * f->row_h;   /* f->row_h feeds ROW_H, so field_h agrees */
     f->h = h < win_h - p->cell_h ? h : win_h - p->cell_h;
     f->x = (win_w - f->w) / 2.0f;
     f->y = (win_h - f->h) / 2.0f;
@@ -444,6 +520,15 @@ static form_geo geometry(const te_form *f, const te_painter *p)
     return g;
 }
 
+/* First line shown in a multi-line field: the cursor's line stays within the window. */
+static size_t ml_first_line(const te_form_field *fl)
+{
+    size_t cl = 0;
+    size_t lim = TE_MIN(fl->cursor, strlen(fl->value));
+    for (size_t i = 0; i < lim; i++) cl += fl->value[i] == '\n';
+    return cl + 1 > TE_FORM_ML_ROWS ? cl + 1 - TE_FORM_ML_ROWS : 0;
+}
+
 te_form_result form_click(te_form *f, float x, float y, const te_painter *p)
 {
     if (!f->open) {
@@ -470,7 +555,7 @@ te_form_result form_click(te_form *f, float x, float y, const te_painter *p)
         if (fl->hidden) {
             continue;
         }
-        if (y >= top && y < top + ROW_H(f, p)) {
+        if (y >= top && y < top + field_h(f, p, fl)) {
             f->focus = (int)i;
             float fx = f->x + PAD(p) + g.label_w;
             if (fl->kind == TE_FIELD_CHOICE || fl->kind == TE_FIELD_CHECK) {
@@ -480,10 +565,22 @@ te_form_result form_click(te_form *f, float x, float y, const te_painter *p)
             }
             /* Put the text cursor near the click. */
             size_t want = x > fx ? (size_t)((x - fx) / p->cell_w) : 0;
+            if (fl->kind == TE_FIELD_MULTILINE) {
+                size_t line = (size_t)((y - top) / (p->cell_h * 1.15f));
+                size_t first = ml_first_line(fl);
+                size_t ls = 0;
+                for (size_t k = 0; k < first + line; k++) {
+                    size_t le = ls + strcspn(fl->value + ls, "\n");
+                    if (fl->value[le] == '\0') break;
+                    ls = le + 1;
+                }
+                fl->cursor = line_at_col(fl->value, ls, want);
+                return TE_FORM_NONE;
+            }
             fl->cursor = ui_text_fit(fl->value, want);
             return TE_FORM_NONE;
         }
-        top += ROW_H(f, p);
+        top += field_h(f, p, fl);
     }
     return TE_FORM_NONE;
 }
@@ -528,10 +625,11 @@ void form_draw(const te_form *f, const te_painter *p, const te_ui_colors *c)
             continue;
         }
         bool foc = (int)i == f->focus;
-        float ty = top + (ROW_H(f, p) - p->cell_h) / 2.0f;
+        float fh = field_h(f, p, fl);
+        float ty = fl->kind == TE_FIELD_MULTILINE ? top + p->cell_h * 0.35f : top + (ROW_H(f, p) - p->cell_h) / 2.0f;
         ui_text(p, TE_LAYER_OVERLAY, f->x + PAD(p), ty, fl->label, (size_t)(g.label_w / p->cell_w), foc ? c->fg : c->muted, false);
         float by = top + p->cell_h * 0.15f;
-        float bh = ROW_H(f, p) - p->cell_h * 0.3f;
+        float bh = fh - p->cell_h * 0.3f;
         ui_rect(p, TE_LAYER_OVERLAY, fx, by, fw, bh, c->bg_alt, 1.0f);
         if (foc) {
             ui_frame(p, TE_LAYER_OVERLAY, fx, by, fw, bh, c->accent);
@@ -595,10 +693,40 @@ void form_draw(const te_form *f, const te_painter *p, const te_ui_colors *c)
         case TE_FIELD_CHECK:
             ui_text(p, TE_LAYER_OVERLAY, tx, ty, fl->checked ? "[x] Yes" : "[ ] No", fcols, c->fg, false);
             break;
+        case TE_FIELD_MULTILINE: {
+            if (fl->value[0] == '\0' && !foc) {
+                ui_text(p, TE_LAYER_OVERLAY, tx, ty, fl->placeholder, fcols, c->muted, false);
+                break;
+            }
+            size_t first = ml_first_line(fl);
+            size_t lim = TE_MIN(fl->cursor, strlen(fl->value));
+            size_t cur_line = 0;
+            for (size_t k = 0; k < lim; k++) cur_line += fl->value[k] == '\n';
+            const char *v = fl->value;
+            size_t ln = 0;
+            for (;;) {
+                size_t len = strcspn(v, "\n");
+                if (ln >= first && ln < first + TE_FORM_ML_ROWS) {
+                    char line[TE_FORM_VALUE_MAX] = { 0 };
+                    (void)str_copy_n(line, sizeof line, v, len);
+                    float ly = ty + (float)(ln - first) * p->cell_h * 1.15f;
+                    ui_text(p, TE_LAYER_OVERLAY, tx, ly, line, fcols, c->fg, false);
+                    if (foc && ln == cur_line) {
+                        size_t cc = col_of(fl->value, (size_t)(v - fl->value), lim);
+                        if (cc >= fcols) cc = fcols - 1;
+                        ui_rect(p, TE_LAYER_OVERLAY, tx + (float)cc * p->cell_w, ly, 2.0f * s, p->cell_h, c->accent, 1.0f);
+                    }
+                }
+                if (v[len] == '\0') break;
+                v += len + 1;
+                ln++;
+            }
+            break;
+        }
         default:
             break;
         }
-        top += ROW_H(f, p);
+        top += fh;
     }
     if (f->error[0] != '\0') {
         draw_wrapped(p, f->x + PAD(p), top + p->cell_h * 0.3f, f->error, inner, c->danger);
