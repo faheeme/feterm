@@ -652,7 +652,7 @@ static void test_highlight(void)
     const te_hl_style *st = style_at(h, "addr 10.1.2.3/24 is up, peer down", 6);
     CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xF6C177) && st->fg_light == TE_COLOR_RGB(0x9A6700)); /* ipv4: gold */
     st = style_at(h, "addr 10.1.2.3/24 is up, peer down", 20);
-    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x73DACA));         /* up: turquoise */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x4ADE80) && st->fg_light == TE_COLOR_RGB(0x15803D)); /* up: green */
     st = style_at(h, "addr 10.1.2.3/24 is up, peer down", 30);
     CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE5534B));         /* down: red */
     st = style_at(h, "Gi0/2 administratively down", 10);
@@ -670,6 +670,8 @@ static void test_highlight(void)
     st = style_at(h, "*Mar  1 00:01:02: %LINK-3-UPDOWN: Interface", 20);
     CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE5534B));         /* syslog severity 3 */
 
+    st = style_at(h, "10 permit ip any any", 4);
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x4ADE80));       /* permit: green */
     /* Addresses glued to a BGP / route status letter (FortiOS, IOS) still match. */
     static const struct { const char *line; uint16_t col; bool ip; } ips[] = {
         { "* i10.10.10.0/24     10.200.201.2   0   70", 3, true },
@@ -722,6 +724,8 @@ static void test_highlight(void)
     CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE5534B));         /* delete after a prompt */
     st = style_at(h, "description \"to core\";", 1);
     CHECK(st == nullptr || st->fg != TE_COLOR_RGB(0x73DACA));         /* plain text stays plain */
+    st = style_at(h, "commit complete", 2);
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x4ADE80));       /* commit complete: green */
     st = style_at(h, "admin@mx1> show bgp summary", 3);
     CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x73DACA));
 
