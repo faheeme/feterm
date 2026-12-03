@@ -32,6 +32,7 @@
 #include "render/font.h"
 #include "remote/remote.h"
 #include "render/renderer.h"
+#include "sessions/felogin.h"
 #include "sessions/launch.h"
 #include "sessions/serial.h"
 #include "sessions/telnet.h"
@@ -823,17 +824,211 @@ static void host_sb_copy(void *user, const char *text)
 }
 
 
-/* Start a session in a new pane: a new tab, or a split of the focused pane. */
-static void open_session(app *a, const te_session *s, const te_session_eff *eff, open_where where)
+/* ------------------------------------------------------------------------- */
+/* FeLogin: automatic login from .feloginrc (see sessions/felogin.h) */
+
+/* Absolute line number of the cursor's row. */
+static uint64_t cursor_abs(const te_pane *p)
+{
+    uint16_t cx = 0;
+    uint16_t cy = 0;
+    term_cursor(p->term, &cx, &cy);
+    uint64_t end = term_abs_end(p->term);
+    uint16_t rows = term_rows(p->term);
+    return end >= rows ? end - rows + cy : cy;
+}
+
+typedef enum { FL_REFUSE, FL_WITHOUT, FL_LOGIN } fl_prep;
+
+/*
+ * Read the credentials for session s into c. FL_REFUSE: do not connect (the
+ * file is unsafe, or what it says can't be used); FL_WITHOUT: connect without
+ * logging in (no file, or nothing for this host). A session's own user name
+ * wins; one from the file fills eff->user when the session has none.
+ */
+static fl_prep felogin_prepare(app *a, const te_session *s, te_session_eff *eff, te_felogin_cred *c)
+{
+    char path[TE_PATH_MAX] = { 0 };
+    char why[192] = { 0 };
+    char msg[240] = { 0 };
+    felogin_cred_wipe(c);
+    if (felogin_path(a->cfg.felogin_file, a->cli.config_path, path, sizeof path) != TE_OK) {
+        show_toast(a, "FeLogin: felogin_file must be an absolute path");
+        return FL_REFUSE;
+    }
+    te_err rc = felogin_lookup(path, s->host, c, why, sizeof why);
+    if (rc == TE_ERR_NOTFOUND) {
+        LOG_W("FeLogin: %s not found", path);
+        show_toast(a, "FeLogin: no " TE_FELOGIN_FILE " file; connecting without it");
+        return FL_WITHOUT;
+    }
+    if (rc != TE_OK) {
+        LOG_W("FeLogin: refusing %s: %s", path, why);
+        (void)str_fmt(msg, sizeof msg, "FeLogin: " TE_FELOGIN_FILE " refused: %s", why);
+        show_toast(a, msg);
+        felogin_cred_wipe(c);
+        return FL_REFUSE;
+    }
+    if (!c->matched) {
+        (void)str_fmt(msg, sizeof msg, "FeLogin: nothing for %s; connecting without it", s->host);
+        show_toast(a, msg);
+        felogin_cred_wipe(c);
+        return FL_WITHOUT;
+    }
+    if (eff->user[0] == '\0' && c->user[0] != '\0') {
+        if (s->type == TE_SESS_SSH && !session_user_valid(c->user)) {
+            show_toast(a, "FeLogin: that user name can't be used with SSH");
+            felogin_cred_wipe(c);
+            return FL_REFUSE;
+        }
+        (void)str_copy(eff->user, sizeof eff->user, c->user);
+    }
+    if (eff->user[0] != '\0') {
+        (void)str_copy(c->user, sizeof c->user, eff->user);
+    }
+    return FL_LOGIN;
+}
+
+/* Start watching pane p's new connection with the credentials in c (wiped here). */
+static void felogin_begin(app *a, te_pane *p, te_felogin_cred *c)
+{
+    felogin_free(&p->felogin);
+    te_felogin *f = te_calloc(1, sizeof *f);
+    if (f == nullptr) {
+        felogin_cred_wipe(c);
+        show_toast(a, "FeLogin: out of memory");
+        return;
+    }
+    const char *vendor = p->sess->eff.vendor[0] != '\0' ? p->sess->eff.vendor : p->sess->s.vendor;
+    bool allow_enable = strcmp(vendor, "juniper") != 0;   /* Junos has no Cisco-style enable */
+    felogin_start(f, c, allow_enable, cursor_abs(p), plat_ticks_ms());
+    felogin_cred_wipe(c);
+    p->felogin = f;
+}
+
+static void felogin_act(app *a, te_pane *p, te_fl_action act)
+{
+    char msg[128] = { 0 };
+    switch (act) {
+    case TE_FL_SEND_USER:
+    case TE_FL_SEND_PASS:
+    case TE_FL_SEND_ENABLE:
+    case TE_FL_SEND_ENABLE_PASS: {
+        const char *ans = felogin_answer(p->felogin, act);
+        pane_queue(p, ans, strlen(ans));
+        pane_queue(p, "\r", 1);
+        break;
+    }
+    case TE_FL_DONE:
+        (void)str_fmt(msg, sizeof msg, "FeLogin: logged in to %s", p->sess != nullptr ? p->sess->s.name : "the device");
+        show_toast(a, msg);
+        felogin_free(&p->felogin);
+        break;
+    case TE_FL_ABORT:
+        (void)str_fmt(msg, sizeof msg, "FeLogin stopped: %s", felogin_reason(p->felogin));
+        show_toast(a, msg);
+        felogin_free(&p->felogin);
+        break;
+    case TE_FL_NONE:
+    default:
+        break;
+    }
+}
+
+/* The user typed into p: a login in progress there hands over to them. */
+static void felogin_user_typed(app *a, te_pane *p)
+{
+    if (p != nullptr && p->felogin != nullptr) {
+        felogin_free(&p->felogin);
+        show_toast(a, "FeLogin stopped: you typed");
+    }
+}
+
+/* Read the new screen lines of every pane with a login in progress and answer its
+ * prompts. Returns the milliseconds until the next timeout check, or -1. */
+static int service_felogin(app *a, uint64_t now)
+{
+    int timeout = -1;
+    te_pane *all[MAX_PANES] = { 0 };
+    size_t n = layout_all_panes(&a->layout, all, TE_ARRAY_LEN(all));
+    for (size_t i = 0; i < n; i++) {
+        te_pane *p = all[i];
+        if (p->felogin == nullptr) {
+            continue;
+        }
+        if (p->exited || p->disconnected) {
+            felogin_free(&p->felogin);   /* the connection ended; a reconnect starts a new login */
+            continue;
+        }
+        te_felogin *f = p->felogin;
+        te_fl_action act = TE_FL_NONE;
+        if (!term_modes(p->term)->alt_screen) {
+            uint64_t cur = cursor_abs(p);
+            uint64_t first = TE_MAX(f->next_abs, term_abs_first(p->term));
+            if (cur > first && cur - first > 500) {
+                first = cur - 500;   /* a flood: the prompt is near the end anyway */
+            }
+            char text[TE_FELOGIN_TEXT_MAX] = { 0 };
+            te_textpos map[TE_FELOGIN_TEXT_MAX] = { 0 };
+            for (uint64_t ab = first; ab <= cur && act == TE_FL_NONE; ab++) {
+                const te_line *l = term_abs_line(p->term, ab);
+                text[0] = '\0';
+                if (l != nullptr && l->cells != nullptr) {
+                    (void)linetext_append(l->cells, linetext_trimmed(l->cells, l->cols), 0, text, map, 0, sizeof text);
+                }
+                act = felogin_line(f, ab, text, ab == cur, now);
+            }
+            explicit_bzero(text, sizeof text);
+            if (act == TE_FL_NONE || act == TE_FL_SEND_USER || act == TE_FL_SEND_PASS ||
+                act == TE_FL_SEND_ENABLE || act == TE_FL_SEND_ENABLE_PASS) {
+                f->next_abs = cur;   /* the cursor's line is read again: more may arrive on it */
+            }
+        }
+        if (act == TE_FL_NONE) {
+            act = felogin_tick(f, now);
+        }
+        if (act != TE_FL_NONE) {
+            felogin_act(a, p, act);
+            a->need_render = true;
+        }
+        if (p->felogin != nullptr) {
+            uint64_t wait = p->felogin->deadline_ms > now ? p->felogin->deadline_ms - now : 0;
+            int w = wait > (uint64_t)INT32_MAX ? INT32_MAX : (int)wait;
+            timeout = timeout < 0 || w < timeout ? w : timeout;
+        }
+    }
+    return timeout;
+}
+
+/* Start a session in a new pane: a new tab, or a split of the focused pane. With
+ * login, FeLogin answers its login prompts from .feloginrc. */
+static void open_session(app *a, const te_session *s, const te_session_eff *eff, open_where where, bool login)
 {
     char msg[160] = { 0 };
+    te_felogin_cred cred = { 0 };
+    te_session_eff e2 = *eff;
+    bool use_login = false;
+    if (login) {
+        if (!a->cfg.felogin || (s->type != TE_SESS_SSH && s->type != TE_SESS_TELNET)) {
+            show_toast(a, "FeLogin is off: set felogin = true under [sessions]");
+            return;
+        }
+        fl_prep fp = felogin_prepare(a, s, &e2, &cred);
+        if (fp == FL_REFUSE) {
+            return;
+        }
+        use_login = fp == FL_LOGIN;
+    }
+    eff = &e2;
     te_pane_session *ps = te_calloc(1, sizeof *ps);
     if (ps == nullptr) {
+        felogin_cred_wipe(&cred);
         show_toast(a, "Out of memory");
         return;
     }
     ps->s = *s;
     ps->eff = *eff;
+    ps->felogin = login;
     te_launch_opts lo = {
         .self_exe = a->self_exe[0] != '\0' ? a->self_exe : nullptr,
         .control_dir = a->control_dir[0] != '\0' ? a->control_dir : nullptr,
@@ -843,6 +1038,7 @@ static void open_session(app *a, const te_session *s, const te_session_eff *eff,
     if (rc != TE_OK) {
         (void)str_fmt(msg, sizeof msg, "Cannot start %s: %s", s->name, te_strerror(rc));
         show_toast(a, msg);
+        felogin_cred_wipe(&cred);
         TE_FREE(ps);
         return;
     }
@@ -851,11 +1047,15 @@ static void open_session(app *a, const te_session *s, const te_session_eff *eff,
     te_pane *p = spawn_pane(a, ps->launch.cwd[0] != '\0' ? ps->launch.cwd : nullptr, argv,
                             split_pane ? where : OPEN_TAB);
     if (p == nullptr) {
+        felogin_cred_wipe(&cred);
         TE_FREE(ps);
         return;
     }
     p->sess = ps;   /* the pane owns it now; argv points into it, for reconnecting */
     ps = nullptr;
+    if (use_login) {
+        felogin_begin(a, p, &cred);
+    }
     if (s->fixed_width && (s->type == TE_SESS_SSH || s->type == TE_SESS_TELNET)) {
         p->fixed_cols = term_cols(p->term);   /* the width it logs in with, already its final one */
     }
@@ -884,7 +1084,12 @@ static void host_sb_connect(void *user, const te_session *s, const te_session_ef
 {
     open_session(user, s, eff, where == TE_SB_OPEN_SPLIT_RIGHT ? OPEN_SPLIT_RIGHT
                              : where == TE_SB_OPEN_SPLIT_DOWN  ? OPEN_SPLIT_DOWN
-                                                               : OPEN_TAB);
+                                                               : OPEN_TAB, false);
+}
+
+static void host_sb_connect_login(void *user, const te_session *s, const te_session_eff *eff)
+{
+    open_session(user, s, eff, OPEN_TAB, true);
 }
 
 /*
@@ -910,7 +1115,7 @@ static void clone_pane(app *a, open_where where)
     /* Copy first: opening may change the focus, and the pane owns f->sess. */
     te_session s = f->sess->s;
     te_session_eff eff = f->sess->eff;
-    open_session(a, &s, &eff, where);
+    open_session(a, &s, &eff, where, f->sess->felogin && a->cfg.felogin);
 }
 
 static void pane_note(te_pane *p, const char *msg)
@@ -962,6 +1167,16 @@ static void reconnect_pane(app *a, te_pane *p)
     p->reconnect_at_ms = 0;
     p->started_ms = plat_ticks_ms();
     p->last_input_ms = p->started_ms;
+    felogin_free(&p->felogin);
+    if (p->sess->felogin && a->cfg.felogin) {
+        /* Read the file again: it may have changed (or become unsafe) since. */
+        te_felogin_cred cred = { 0 };
+        te_session_eff eff = p->sess->eff;
+        if (felogin_prepare(a, &p->sess->s, &eff, &cred) == FL_LOGIN) {
+            felogin_begin(a, p, &cred);
+        }
+        felogin_cred_wipe(&cred);
+    }
     a->need_render = true;
     update_window_title(a);
 }
@@ -1316,6 +1531,7 @@ static void paste_now(app *a, te_pane *p, const char *text)
     size_t len = 0;
     char *buf = keys_prepare_paste(text, term_modes(p->term)->bracketed_paste, a->cfg.paste_sanitize, &len);
     if (buf != nullptr) {
+        felogin_user_typed(a, p);
         term_view_reset(p->term);
         pane_queue(p, buf, len);
         TE_FREE(buf);
@@ -1567,6 +1783,9 @@ static void reload_config(app *a)
                         old.line_height != nc.line_height;
     a->cfg = nc;
     a->theme = th;
+    if (nc.felogin && !old.felogin) {
+        os_no_core_dumps();
+    }
     apply_theme_to_panes(a);
     if (font_changed) {
         float old_pt = a->font_pt;
@@ -1593,6 +1812,7 @@ static void reload_config(app *a)
     apply_files_config(a);
     if (a->sb_ready) {
         sidebar_configure(&a->sb, a->cfg.sidebar_visible, a->cfg.sidebar_right, a->cfg.sidebar_width, false);
+        sidebar_set_felogin(&a->sb, a->cfg.felogin);
         sidebar_set_keymap(&a->sb, &a->cfg.keys);
         sidebar_reload(&a->sb);
     }
@@ -1866,6 +2086,7 @@ static void on_key(app *a, const te_event *ev)
     char buf[64] = { 0 };
     size_t n = keys_encode_ev(ev->key.key, ev->key.cp, ev->key.mods, kev, term_modes(p->term), buf, sizeof buf);
     if (n > 0) {
+        felogin_user_typed(a, p);
         term_view_reset(p->term);
         pane_queue(p, buf, n);
         a->suppress_text = true;
@@ -1902,6 +2123,7 @@ static void on_text(app *a, const te_event *ev)
         search_follow(a, p);
         return;
     }
+    felogin_user_typed(a, p);
     term_view_reset(p->term);
     pane_queue(p, ev->text.text, n);
     note_input(a);
@@ -3543,6 +3765,10 @@ static void run(app *a)
         if (ai >= 0) {
             timeout = min_timeout(timeout, ai);
         }
+        int fl = service_felogin(a, now);
+        if (fl >= 0) {
+            timeout = min_timeout(timeout, fl);
+        }
         for (size_t i = 0; i < np; i++) {
             te_pane *rp = all[i];
             if (rp->disconnected && rp->reconnect_at_ms != 0) {
@@ -3654,6 +3880,9 @@ int main(int argc, char **argv)
     if (config_load(&a.cfg, a.cli.config_path) != TE_OK && a.cli.config_path != nullptr) {
         return EXIT_FAILURE;
     }
+    if (a.cfg.felogin) {
+        os_no_core_dumps();   /* FeLogin holds passwords in memory for a moment */
+    }
     if (theme_load(&a.theme, a.cfg.theme) != TE_OK) {
         theme_defaults(&a.theme);
     }
@@ -3707,7 +3936,8 @@ int main(int argc, char **argv)
         char root[TE_PATH_MAX] = { 0 };
         bool have_root = paths_config_dir(cfgdir, sizeof cfgdir) == TE_OK &&
                          str_fmt(root, sizeof root, "%s/sessions", cfgdir) == TE_OK;
-        te_sidebar_host sh = { .user = &a, .connect = host_sb_connect, .toast = host_sb_toast, .copy = host_sb_copy };
+        te_sidebar_host sh = { .user = &a, .connect = host_sb_connect, .connect_login = host_sb_connect_login,
+                               .toast = host_sb_toast, .copy = host_sb_copy };
         te_files_host fh = { .user = &a, .dialog = host_files_dialog, .toast = host_sb_toast, .copy = host_sb_copy };
         char sroot[TE_PATH_MAX] = { 0 };
         bool have_sroot = have_root && str_fmt(sroot, sizeof sroot, "%s/snippets", cfgdir) == TE_OK;
@@ -3715,6 +3945,7 @@ int main(int argc, char **argv)
                                 .copy = host_sb_copy };
         sidebar_init(&a.sb, have_root ? root : nullptr, &sh, &fh, have_sroot ? sroot : nullptr, &nh);
         sidebar_configure(&a.sb, a.cfg.sidebar_visible, a.cfg.sidebar_right, a.cfg.sidebar_width, true);
+        sidebar_set_felogin(&a.sb, a.cfg.felogin);
         sidebar_set_keymap(&a.sb, &a.cfg.keys);
         a.sb_ready = true;
     }

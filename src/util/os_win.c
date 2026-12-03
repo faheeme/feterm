@@ -1,6 +1,9 @@
 #include "util/os.h"
 
 #include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
+#include <io.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -232,6 +235,151 @@ void os_harden_process(void)
     (void)SetDllDirectoryW(L"");   /* also removes the current directory for implicit loads */
     /* Move the current directory to after the system directories for SearchPath(). */
     (void)SetSearchPathMode(BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE | BASE_SEARCH_PATH_PERMANENT);
+}
+
+static void put_why(char *why, size_t whysz, const char *msg)
+{
+    if (why != nullptr && whysz > 0) {
+        (void)str_copy(why, whysz, msg);
+    }
+}
+
+/* "DOMAIN\\name" for a SID, or its S-1-... string when it has no name. Never fails. */
+static void sid_name(PSID sid, char *out, size_t outsz)
+{
+    wchar_t name[96] = { 0 };
+    wchar_t dom[96] = { 0 };
+    DWORD nn = (DWORD)(sizeof name / sizeof *name);
+    DWORD dn = (DWORD)(sizeof dom / sizeof *dom);
+    SID_NAME_USE use;
+    wchar_t full[200] = { 0 };
+    const size_t fn = sizeof full / sizeof *full;
+    if (LookupAccountSidW(nullptr, sid, name, &nn, dom, &dn, &use) && name[0] != L'\0') {
+        if (dom[0] != L'\0') {
+            (void)wcscpy_s(full, fn, dom);
+            (void)wcscat_s(full, fn, L"\\");
+        }
+        (void)wcscat_s(full, fn, name);
+    } else {
+        wchar_t *str = nullptr;
+        if (ConvertSidToStringSidW(sid, &str) && str != nullptr) {
+            (void)wcscpy_s(full, fn, str);
+            LocalFree(str);
+        }
+    }
+    char *u = full[0] != L'\0' ? te_w_narrow(full) : nullptr;
+    if (u == nullptr || str_copy(out, outsz, u) != TE_OK) {
+        (void)str_copy(out, outsz, "another account");
+    }
+    TE_FREE(u);
+}
+
+/* This process's user SID, copied into a heap buffer (free with TE_FREE). */
+static PSID current_user_sid(void)
+{
+    HANDLE tok = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+        return nullptr;
+    }
+    DWORD need = 0;
+    (void)GetTokenInformation(tok, TokenUser, nullptr, 0, &need);
+    PSID out = nullptr;
+    if (need > 0 && need < 65536) {
+        TOKEN_USER *tu = te_calloc(1, need);
+        if (tu != nullptr && GetTokenInformation(tok, TokenUser, tu, need, &need) && IsValidSid(tu->User.Sid)) {
+            DWORD len = GetLengthSid(tu->User.Sid);
+            out = te_calloc(1, len);
+            if (out != nullptr && !CopySid(len, out, tu->User.Sid)) {
+                TE_FREE(out);
+            }
+        }
+        TE_FREE(tu);
+    }
+    CloseHandle(tok);
+    return out;
+}
+
+te_err os_private_file(int fd, char *why, size_t whysz)
+{
+    HANDLE h = fd >= 0 ? (HANDLE)_get_osfhandle(fd) : INVALID_HANDLE_VALUE;
+    if (h == INVALID_HANDLE_VALUE || h == nullptr) {
+        put_why(why, whysz, "cannot check it");
+        return TE_ERR_IO;
+    }
+    BY_HANDLE_FILE_INFORMATION info;
+    if (!GetFileInformationByHandle(h, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE)) != 0) {
+        put_why(why, whysz, "not a regular file");
+        return TE_ERR_PERM;
+    }
+    PSID me = current_user_sid();
+    if (me == nullptr) {
+        put_why(why, whysz, "cannot tell who you are");
+        return TE_ERR_SYS;
+    }
+    PSID owner = nullptr;
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    te_err rc = TE_OK;
+    DWORD r = GetSecurityInfo(h, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
+                              nullptr, &dacl, nullptr, &sd);
+    if (r != ERROR_SUCCESS) {
+        put_why(why, whysz, "cannot read its permissions");
+        rc = TE_ERR_SYS;
+    } else if (owner == nullptr || !IsValidSid(owner) || !EqualSid(owner, me)) {
+        put_why(why, whysz, "not owned by you");
+        rc = TE_ERR_PERM;
+    } else if (dacl == nullptr) {
+        put_why(why, whysz, "every account can open it (no ACL)");
+        rc = TE_ERR_PERM;
+    } else {
+        ACL_SIZE_INFORMATION asi = { 0 };
+        if (!GetAclInformation(dacl, &asi, sizeof asi, AclSizeInformation)) {
+            put_why(why, whysz, "cannot read its permissions");
+            rc = TE_ERR_SYS;
+        }
+        for (DWORD i = 0; rc == TE_OK && i < asi.AceCount; i++) {
+            void *ace = nullptr;
+            if (!GetAce(dacl, i, &ace) || ace == nullptr) {
+                put_why(why, whysz, "cannot read its permissions");
+                rc = TE_ERR_SYS;
+                break;
+            }
+            const ACE_HEADER *hdr = ace;
+            if ((hdr->AceFlags & INHERIT_ONLY_ACE) != 0) {
+                continue;   /* applies to children only, not to this file */
+            }
+            if (hdr->AceType == ACCESS_DENIED_ACE_TYPE) {
+                continue;   /* taking access away is always fine */
+            }
+            if (hdr->AceType != ACCESS_ALLOWED_ACE_TYPE) {
+                put_why(why, whysz, "its ACL has entries " APP_DISPLAY_NAME " cannot check");
+                rc = TE_ERR_PERM;
+                break;
+            }
+            ACCESS_ALLOWED_ACE *aa = ace;
+            PSID sid = (PSID)&aa->SidStart;
+            if (aa->Mask != 0 && !EqualSid(sid, me)) {
+                char who[128] = { 0 };
+                sid_name(sid, who, sizeof who);
+                if (why != nullptr && whysz > 0 &&
+                    str_fmt(why, whysz, "%s can open it: see the README", who) != TE_OK) {
+                    put_why(why, whysz, "other accounts can open it: see the README");
+                }
+                rc = TE_ERR_PERM;
+            }
+        }
+    }
+    if (sd != nullptr) {
+        LocalFree(sd);
+    }
+    TE_FREE(me);
+    return rc;
+}
+
+void os_no_core_dumps(void)
+{
+    /* Windows Error Reporting dumps are opt-in per machine; nothing to do here. */
 }
 
 bool os_hostname(char *out, size_t outsz)

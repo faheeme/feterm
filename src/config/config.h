@@ -63,6 +63,8 @@ typedef struct te_config {
     uint8_t         anti_idle_bytes[16];
     size_t          anti_idle_len;
     te_reconnect_mode reconnect;
+    bool            felogin;          /* "Connect with FeLogin" in the session menu */
+    char            felogin_file[1024];  /* "": .feloginrc beside config.ini; may start with ~/ */
     /* [files] */
     char            download_dir[1024]; /* may start with ~/ */
     bool            follow_terminal;  /* the Files tab follows the remote shell's folder (OSC 7) */

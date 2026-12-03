@@ -55,6 +55,13 @@ anti_idle = 240
 anti_idle_string = \x20\x08
 ; When a session's connection drops: ask (press Enter to reconnect) | auto | never
 reconnect = ask
+; FeLogin: "Connect with FeLogin" in a session's right-click menu logs in to SSH and
+; Telnet devices from a credentials file (RANCID .cloginrc syntax). Off by default. The
+; file must be private (mode 0600 or 0400; on Windows only your account in its ACL) or it
+; is refused. See the README.
+felogin = false
+; Empty: .feloginrc in the same folder as this config.ini. Else an absolute path or ~/...
+felogin_file =
 
 [files]
 ; Where downloads go (folders are created on demand)

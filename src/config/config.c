@@ -51,6 +51,7 @@ void config_defaults(te_config *c)
     c->anti_idle_bytes[1] = '\b';
     c->anti_idle_len = 2;
     c->reconnect = TE_RECONNECT_ASK;
+    c->felogin = false;   /* opt-in: it types passwords from a file */
     (void)str_copy(c->download_dir, sizeof c->download_dir, "~/Downloads");
     c->follow_terminal = true;
     c->editor[0] = '\0';
@@ -260,6 +261,13 @@ static te_err config_kv(void *user, const char *sec, const char *key, const char
             else if (strcmp(value, "auto") == 0) c->reconnect = TE_RECONNECT_AUTO;
             else if (strcmp(value, "never") == 0) c->reconnect = TE_RECONNECT_NEVER;
             else BAD("reconnect (ask|auto|never)");
+        } else if (strcmp(key, "felogin") == 0) {
+            if (str_to_bool(value, &b)) c->felogin = b; else BAD("boolean");
+        } else if (strcmp(key, "felogin_file") == 0) {
+            if (str_copy(c->felogin_file, sizeof c->felogin_file, value) != TE_OK) {
+                c->felogin_file[0] = '\0';   /* a cut-off path would name some other file */
+                BAD("felogin_file (path too long)");
+            }
         } else {
             LOG_W("%s:%u: unknown key [sessions] %s", path, line, key);
         }

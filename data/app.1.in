@@ -128,7 +128,17 @@ replaces it.
 .I ~/.config/@NAME@/sessions/
 Saved sessions, one
 .I .ini
-file per session (mode 0600). Passwords are never stored.
+file per session (mode 0600). Passwords are never stored in them.
+.TP
+.I ~/.config/@NAME@/.feloginrc
+Credentials for FeLogin, the optional automatic login (off unless
+.B felogin = true
+under
+.BR [sessions] ),
+in a subset of RANCID's
+.I .cloginrc
+syntax. It is refused unless it is a regular file owned by you with mode 0600
+or 0400.
 .PP
 .B $XDG_CONFIG_HOME
 is used instead of
