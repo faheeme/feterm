@@ -1,3 +1,12 @@
+feterm (0.6.1-1~ppa1) resolute; urgency=medium
+
+  * New upstream release: Ocean highlight colours with light-theme variants;
+    addresses after a BGP status letter now highlight; Snippets sidebar tab
+    with placeholders and send to all panes; paste and text selection in
+    sidebar dialogs. Fixes the test failure that stopped 0.6.0 building.
+
+ -- Faheem Essack <faheem.essack@gmail.com>  Thu, 03 Dec 2026 11:30:00 +0200
+
 feterm (0.6.0-1~ppa1) resolute; urgency=medium
 
   * New upstream release: Ocean highlight colours with light-theme variants;
