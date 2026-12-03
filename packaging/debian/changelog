@@ -1,3 +1,12 @@
+feterm (0.6.0-1~ppa1) resolute; urgency=medium
+
+  * New upstream release: Ocean highlight colours with light-theme variants;
+    addresses after a BGP status letter now highlight; Snippets sidebar tab
+    with placeholders and send to all panes; paste and text selection in
+    sidebar dialogs.
+
+ -- Faheem Essack <faheem.essack@gmail.com>  Thu, 03 Dec 2026 10:00:00 +0200
+
 feterm (0.5.9-1~ppa1) resolute; urgency=medium
 
   * New upstream release: move and swap panes, right-click pane menu;
