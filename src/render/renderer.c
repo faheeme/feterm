@@ -915,6 +915,13 @@ static void build(te_renderer *r, const te_term *t, const te_render_opts *o, con
         cdy = r->ay;
     }
     bool use_hl = o->hl != nullptr && (!modes->alt_screen || o->hl_alt_screen);
+    /* Light theme background: highlight rules switch to their fg_light/bg_light colours. */
+    bool light_bg = false;
+    if (use_hl) {
+        uint32_t dbg = term_resolve_color(t, TE_COLOR_DEFAULT, modes->reverse_video);
+        uint32_t lum = 2126u * ((dbg >> 16) & 0xFFu) + 7152u * ((dbg >> 8) & 0xFFu) + 722u * (dbg & 0xFFu);
+        light_bg = lum > 10000u * 128u;
+    }
     queue_images(r, t, pad, cw, ch);
 
     /* Per-column highlight styles; disabled if the scratch buffer cannot be allocated. */
@@ -965,11 +972,13 @@ static void build(te_renderer *r, const te_term *t, const te_render_opts *o, con
             const te_hl_style *hs = row_hl && r->colstyle[x] != 0 ? hl_style(o->hl, r->colstyle[x]) : nullptr;
             if (hs != nullptr) {
                 bool plain = TE_COLOR_KIND(c->fg) == 0 && (c->attrs & TE_ATTR_INVERSE) == 0;
-                if (hs->fg != TE_COLOR_DEFAULT && (plain || hs->override)) {
-                    fgc = hs->fg;
+                uint32_t hfg = light_bg && hs->fg_light != TE_COLOR_DEFAULT ? hs->fg_light : hs->fg;
+                uint32_t hbg = light_bg && hs->bg_light != TE_COLOR_DEFAULT ? hs->bg_light : hs->bg;
+                if (hfg != TE_COLOR_DEFAULT && (plain || hs->override)) {
+                    fgc = hfg;
                 }
-                if (hs->bg != TE_COLOR_DEFAULT && (TE_COLOR_KIND(c->bg) == 0 || hs->override)) {
-                    bgc = hs->bg;
+                if (hbg != TE_COLOR_DEFAULT && (TE_COLOR_KIND(c->bg) == 0 || hs->override)) {
+                    bgc = hbg;
                 }
                 if (plain || hs->override) {
                     attrs |= hs->attrs;

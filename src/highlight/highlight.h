@@ -14,6 +14,8 @@
  *   regex    = \b(?:Gi|Te)\S*\d\b
  *   fg       = blue                  ; palette name, color0..color255, or #rrggbb
  *   bg       = ...
+ *   fg_light / bg_light = #rrggbb    ; used instead of fg / bg when the theme
+ *                                    ; background is light (default: fg / bg)
  *   bold / italic / underline / strike / dim = true
  *   priority = 50                    ; higher wins where matches overlap
  *   group    = 1                     ; colour only this capture group (default 0)
@@ -43,6 +45,8 @@
 typedef struct te_hl_style {
     uint32_t fg;        /* TE_COLOR_* encoding; TE_COLOR_DEFAULT = leave unchanged */
     uint32_t bg;
+    uint32_t fg_light;  /* used on light backgrounds; TE_COLOR_DEFAULT = use fg */
+    uint32_t bg_light;  /* used on light backgrounds; TE_COLOR_DEFAULT = use bg */
     uint16_t attrs;     /* TE_ATTR_* bits to add */
     bool     override;
 } te_hl_style;

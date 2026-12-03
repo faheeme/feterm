@@ -463,7 +463,11 @@ priority = 50
 
 A rule with the same name as an inherited one replaces it; `enabled = false` turns one
 off. Colours can be palette names (`blue`, `bright-red`, `color208`) so they follow the
-theme, or `#rrggbb`. Values are literal: no quoting, and comments go on their own line.
+theme, or `#rrggbb`. With `#rrggbb`, add `fg_light` (and `bg_light`) for a darker shade that
+is used when the theme's background is light. The bundled profiles use a truecolor "Ocean"
+palette this way: gold addresses, blue interfaces, turquoise for up, red for down and errors,
+ochre for warnings. Addresses glued to a BGP or route status letter (`*>i10.0.0.0/8`) are
+highlighted too. Values are literal: no quoting, and comments go on their own line.
 Rules that backtrack catastrophically are stopped by PCRE2 match limits and disabled.
 
 ## Click-to-position

@@ -650,62 +650,88 @@ static void test_highlight(void)
 
     /* Shared rules. */
     const te_hl_style *st = style_at(h, "addr 10.1.2.3/24 is up, peer down", 6);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(5));             /* ipv4: magenta */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xF6C177) && st->fg_light == TE_COLOR_RGB(0x9A6700)); /* ipv4: gold */
     st = style_at(h, "addr 10.1.2.3/24 is up, peer down", 20);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(2));             /* up: green */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x73DACA));         /* up: turquoise */
     st = style_at(h, "addr 10.1.2.3/24 is up, peer down", 30);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(1));             /* down: red */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE5534B));         /* down: red */
     st = style_at(h, "Gi0/2 administratively down", 10);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(3));             /* admin down: yellow wins */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE0AF68));         /* admin down: ochre wins */
     st = style_at(h, "    0 input errors, 12 CRC, 0 frame", 5);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(2));             /* zero counter: fine */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x4A5A66));         /* zero counter: fine */
     st = style_at(h, "    0 input errors, 12 CRC, 0 frame", 22);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(1) && (st->attrs & TE_ATTR_BOLD)); /* non-zero */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE5534B) && (st->attrs & TE_ATTR_BOLD)); /* non-zero */
     st = style_at(h, "neighbor 2001:db8::1 fe80::1%eth0 aa:bb:cc:dd:ee:ff", 10);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(5));             /* ipv6 */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xEBBCBA));         /* ipv6 */
     st = style_at(h, "neighbor 2001:db8::1 fe80::1%eth0 aa:bb:cc:dd:ee:ff", 36);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(3));             /* mac */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x9CCFD8));         /* mac */
     st = style_at(h, "uptime 12:30:45", 8);
-    CHECK(st == nullptr || st->fg != TE_COLOR_PAL(5));             /* a time is not IPv6 */
+    CHECK(st == nullptr || st->fg != TE_COLOR_RGB(0xEBBCBA));         /* a time is not IPv6 */
     st = style_at(h, "*Mar  1 00:01:02: %LINK-3-UPDOWN: Interface", 20);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(1));             /* syslog severity 3 */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE5534B));         /* syslog severity 3 */
+
+    /* Addresses glued to a BGP / route status letter (FortiOS, IOS) still match. */
+    static const struct { const char *line; uint16_t col; bool ip; } ips[] = {
+        { "* i10.10.10.0/24     10.200.201.2   0   70", 3, true },
+        { "*>i10.200.200.1/32   0.0.0.0", 3, true },
+        { "*>i10.200.200.1/32   0.0.0.0", 21, true },
+        { "*>                   197.103.68.104", 21, true },
+        { "B*>i10.0.0.0/8 [200/0] via 10.1.1.1", 4, true },
+        { "i10.10.50.0/24", 1, true },
+        { "range 10.0.0.1-10.0.0.254", 6, true },
+        { "range 10.0.0.1-10.0.0.254", 15, true },
+        { "set subnet 10.0.0.0 255.255.255.0", 20, true },
+        { "dst 10.0.0.0/255.255.255.0", 4, true },
+        { "dst 10.0.0.0/255.255.255.0", 13, true },
+        { "Gi10.1.1.1 is up", 2, false },
+        { "abc10.1.1.1", 3, false },
+        { "v1.2.3.4.5", 1, false },
+    };
+    for (size_t i = 0; i < TE_ARRAY_LEN(ips); i++) {
+        st = style_at(h, ips[i].line, ips[i].col);
+        bool got = st != nullptr && st->fg == TE_COLOR_RGB(0xF6C177);
+        if (got != ips[i].ip) fprintf(stderr, "ipv4 '%s' col %u: got %d\n", ips[i].line, ips[i].col, got);
+        CHECK(got == ips[i].ip);
+    }
+    st = style_at(h, "*>i2001:db8:10::/48  ::", 4);
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xEBBCBA));      /* ipv6 after a status letter */
 
     /* Auto-detection: Cisco banner. */
     (void)style_at(h, "Cisco IOS XE Software, Version 17.09.04a", 0);
     CHECK(hl_take_changed(h));
     CHECK(strcmp(hl_active_name(h), "cisco") == 0);
     st = style_at(h, "GigabitEthernet1/0/1 is up", 3);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(4));             /* interface: blue */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x3E8FB0));         /* interface: ocean blue */
     st = style_at(h, "core-sw01(config-if)#shutdown", 2);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(10));            /* prompt host */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x73DACA));         /* prompt host */
     st = style_at(h, "core-sw01(config-if)#shutdown", 12);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(3));             /* prompt mode */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x9CCFD8));         /* prompt mode */
     st = style_at(h, " ip address 10.0.0.1 255.255.255.0", 2);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(6) && (st->attrs & TE_ATTR_BOLD)); /* keyword */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x7DCFFF) && (st->attrs & TE_ATTR_BOLD)); /* keyword */
     st = style_at(h, " description Uplink to core", 16);
     CHECK(st != nullptr && (st->attrs & TE_ATTR_ITALIC));          /* description text */
     st = style_at(h, "username admin secret 9 $9$abc", 25);
-    CHECK(st != nullptr && ((st->attrs & TE_ATTR_UL_MASK) >> TE_ATTR_UL_SHIFT) == TE_UL_CURLY);
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE5534B) && (st->attrs & TE_ATTR_UL_MASK) == 0); /* secret: no underline */
 
     /* Juniper. */
     (void)style_at(h, "{master:0}", 0);
     CHECK(strcmp(hl_active_name(h), "juniper") == 0);
     st = style_at(h, "set interfaces ge-0/0/1 unit 0 family inet", 17);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(4));
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x3E8FB0));
     st = style_at(h, "admin@mx1# delete protocols ospf", 12);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(1));             /* delete after a prompt */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0xE5534B));         /* delete after a prompt */
     st = style_at(h, "description \"to core\";", 1);
-    CHECK(st == nullptr || st->fg != TE_COLOR_PAL(2));             /* plain text stays plain */
+    CHECK(st == nullptr || st->fg != TE_COLOR_RGB(0x73DACA));         /* plain text stays plain */
     st = style_at(h, "admin@mx1> show bgp summary", 3);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(10));
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x73DACA));
 
     /* Arista: inherits Cisco rules, replaces the interface rule. */
     (void)style_at(h, "Arista DCS-7050SX3-48YC8", 0);
     CHECK(strcmp(hl_active_name(h), "arista") == 0);
     st = style_at(h, "Ethernet49/1 is up", 3);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(4));
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x3E8FB0));
     st = style_at(h, "leaf1(config-if-Et1)#", 1);
-    CHECK(st != nullptr && st->fg == TE_COLOR_PAL(10));            /* inherited prompt rule */
+    CHECK(st != nullptr && st->fg == TE_COLOR_RGB(0x73DACA));         /* inherited prompt rule */
 
     /* Shell prompt seen again: back to the fallback. */
     hl_auto_reset(h);

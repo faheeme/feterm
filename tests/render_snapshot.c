@@ -117,6 +117,27 @@ static void write_ppm(const char *path, int w, int h, const uint8_t *rgba)
     fclose(fp);
 }
 
+/* FortiOS BGP table: addresses glued to the status letter must still highlight. */
+static const char bgp_demo[] =
+    "FortiGate-200G-Primary (KAP) # get router info bgp network\r\n"
+    "VRF 0 BGP table version is 83, local router ID is 197.103.68.105\r\n"
+    "Status codes: s suppressed, d damped, h history, * valid, > best, i - internal,\r\n"
+    "              S Stale\r\n"
+    "Origin codes: i - IGP, e - EGP, ? - incomplete\r\n\r\n"
+    "   Network          Next Hop            Metric     LocPrf Weight RouteTag Path\r\n"
+    "* i10.10.10.0/24     10.200.201.2        0          70     0      0 3741 ? <-/->\r\n"
+    "*>                   197.103.68.104      0                 0      0 3741 ? <-/1>\r\n"
+    "* i10.10.20.0/24     10.200.201.2        0          70     0      0 3741 ? <-/->\r\n"
+    "*>i10.200.200.1/32   0.0.0.0                        100    32768  0 i <-/1>\r\n"
+    "\r\n"
+    "core-sw01#show interfaces Gi1/0/1 | i errors|up\r\n"
+    "GigabitEthernet1/0/1 is up, line protocol is up (connected)\r\n"
+    "     0 input errors, 12 CRC, 0 frame, 0 overrun, 0 ignored\r\n"
+    "Gi1/0/2 is administratively down, line protocol is down\r\n"
+    "*Dec  3 10:01:02: %LINK-3-UPDOWN: Interface Gi1/0/2, changed state to down\r\n"
+    "core-sw01(config-if)#no shutdown\r\n"
+    "core-sw01(config)#username admin secret 9 $9$abcdef\r\n";
+
 static const char box_demo[] =
     "\x1b[1m System \x1b[0m\r\n"
     "\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\xac\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x90\r\n"
@@ -287,7 +308,7 @@ out:
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s out.ppm [theme] [demo|cisco|juniper|arista]\n", argv[0]);
+        fprintf(stderr, "usage: %s out.ppm [theme] [demo|cisco|juniper|arista|bgp]\n", argv[0]);
         return 2;
     }
     int rc = EXIT_FAILURE;
@@ -304,6 +325,7 @@ int main(int argc, char **argv)
     if (strcmp(which, "cisco") == 0 || phase3) text = cisco_demo;
     else if (strcmp(which, "juniper") == 0) text = juniper_demo;
     else if (strcmp(which, "arista") == 0) text = arista_demo;
+    else if (strcmp(which, "bgp") == 0) text = bgp_demo;
     te_theme th;
     if (theme_load(&th, argc > 2 ? argv[2] : "catppuccin-mocha") != TE_OK) {
         theme_defaults(&th);
