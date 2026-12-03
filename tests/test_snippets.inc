@@ -82,7 +82,15 @@ static void test_snippet_rules(void)
 
 static void test_multiline_field(void)
 {
-    te_form f;
+    /* form_wipe on a form never set up: a count past the array is clamped, not trusted. */
+    static te_form junk;
+    memset(&junk, 0, sizeof junk);
+    junk.n = TE_FORM_MAX_FIELDS + 5;
+    form_wipe(&junk);
+    form_init(&junk, 1, "t", "OK");
+    CHECK(junk.n == 0 && junk.open);
+
+    static te_form f;
     memset(&f, 0, sizeof f);
     form_init(&f, 1, "Edit", "Save");
     te_form_field *fl = form_add(&f, 1, TE_FIELD_MULTILINE, "Command", "");

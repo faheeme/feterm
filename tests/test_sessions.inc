@@ -627,7 +627,8 @@ static void test_logos(void)
 
     /* Typing a letter on a choice jumps to the next choice starting with it. */
     static const char *const ch[] = { "Inherit", "Cisco", "Arista", "CentOS" };
-    te_form f;
+    static te_form f;   /* zeroed: form_init wipes what a previous dialog held */
+    memset(&f, 0, sizeof f);
     form_init(&f, 1, "t", "OK");
     form_set_choices(form_add(&f, 1, TE_FIELD_CHOICE, "Vendor", nullptr), ch, TE_ARRAY_LEN(ch), 0);
     form_focus_first(&f);

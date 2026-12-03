@@ -90,7 +90,9 @@ void form_focus_first(te_form *f)
 
 void form_wipe(te_form *f)
 {
-    for (size_t i = 0; i < f->n; i++) {
+    /* Never trust the count beyond the array (a form that was never set up). */
+    size_t n = f->n < TE_FORM_MAX_FIELDS ? f->n : TE_FORM_MAX_FIELDS;
+    for (size_t i = 0; i < n; i++) {
         explicit_bzero(f->f[i].value, sizeof f->f[i].value);
         f->f[i].cursor = 0;
         f->f[i].anchor = 0;
