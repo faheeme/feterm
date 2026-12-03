@@ -46,7 +46,7 @@ enum {
 };
 
 /* Confirmation dialog purposes. */
-enum { TE_TB_CONFIRM_OTHERS = 1, TE_TB_CONFIRM_RIGHT, TE_TB_CONFIRM_QUIT };
+enum { TE_TB_CONFIRM_OTHERS = 1, TE_TB_CONFIRM_RIGHT, TE_TB_CONFIRM_QUIT, TE_TB_CONFIRM_UPDATE, TE_TB_CONFIRM_UPDATE_INSTALL };
 
 /* What the menu needs to know about the tab it opens on. */
 typedef struct te_tabbar_menu_ctx {

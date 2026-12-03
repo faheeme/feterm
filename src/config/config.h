@@ -36,6 +36,7 @@ typedef struct te_config {
     uint32_t        scrollback;       /* lines */
     bool            bold_is_bright;
     bool            banner;           /* logo, version and author at the top of new local shells */
+    bool            check_updates;    /* Windows: look for a new release once a day */
     te_bell_mode    bell;
     te_notify_mode  notifications;    /* OSC 9 / 777 / 99 desktop notifications */
     /* [cursor] */

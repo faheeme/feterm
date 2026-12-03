@@ -84,6 +84,9 @@ scrollback = 10000
 bold_is_bright = false
 ; New local shells start with the FeTerm logo, version and author
 banner = true
+; Windows: look for a new FeTerm release once a day (at gitlab.com) and offer to
+; install it. Linux and macOS update through their package managers.
+check_updates = true
 ; none | visual | urgent
 bell = visual
 ; Desktop notifications from programs (OSC 9 / 777 / 99), sent with notify-send:
@@ -185,6 +188,8 @@ toggle_sidebar = ctrl+shift+b
 sidebar_sessions = ctrl+shift+1
 sidebar_files = ctrl+shift+2
 sidebar_snippets = ctrl+shift+3
+; Windows: look for a FeTerm update now (no key by default), e.g. ctrl+shift+u
+; check_updates =
 quick_connect = ctrl+shift+n
 ; Serial and Telnet sessions: send a Break (e.g. to reach ROMMON)
 send_break = ctrl+shift+pause, ctrl+pause

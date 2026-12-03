@@ -45,6 +45,7 @@ static const char *const action_names[TE_ACT_COUNT] = {
     [TE_ACT_SIDEBAR_SESSIONS] = "sidebar_sessions",
     [TE_ACT_SIDEBAR_FILES] = "sidebar_files",
     [TE_ACT_SIDEBAR_SNIPPETS] = "sidebar_snippets",
+    [TE_ACT_CHECK_UPDATES] = "check_updates",
     [TE_ACT_QUICK_CONNECT] = "quick_connect",
     [TE_ACT_SEND_BREAK] = "send_break",
     [TE_ACT_CLONE_TAB] = "clone_tab",

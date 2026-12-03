@@ -46,7 +46,7 @@ MUSL       := $(if $(findstring musl,$(TARGET)),1)
 MACOS      := $(if $(findstring darwin,$(TARGET)),1)
 POSIX_ONLY := src/pty/pty.c src/config/watch.c src/util/spawn.c src/util/os_posix.c src/remote/proc.c \
               src/platform/fdwatch_posix.c src/sessions/helper_io.c src/sessions/serial.c \
-              src/sessions/serial_baud.c src/sessions/telnet_helper.c
+              src/sessions/serial_baud.c src/sessions/telnet_helper.c src/update/updater_posix.c
 WIN_ONLY   := $(wildcard src/*/*_win.c)
 LINUX_ONLY := src/config/watch.c src/sessions/serial_baud.c
 MAC_ONLY   := $(wildcard src/*/*_mac.c)
@@ -61,7 +61,7 @@ PKGS     := sdl3 libpcre2-8 freetype2 fontconfig
 HARDEN   := -D_FORTIFY_SOURCE=3 -fstack-protector-strong $(CFPROT)
 CPPFLAGS += -include src/util/compat_win.h -D__USE_MINGW_ANSI_STDIO=1 -DGL_GLEXT_PROTOTYPES
 LDFLAGS  += -mwindows -Wl,--dynamicbase,--high-entropy-va,--nxcompat
-OS_LIBS  := -lGLESv2 -lssp -lws2_32 -lshell32 -lole32 -luuid
+OS_LIBS  := -lGLESv2 -lssp -lws2_32 -lshell32 -lole32 -luuid -lwinhttp -lbcrypt
 EXCLUDE  := $(POSIX_ONLY) $(HELPER_SRC) $(MAC_ONLY)
 HELPER   := $(NAME)-helper.exe
 # Binary mode for every fopen(): no CRLF translation anywhere.
@@ -146,7 +146,7 @@ $(NAME)-helper.exe: $(HELPER_SRC:%.c=$(BUILD)/%.o) $(BUILD)/libapp.a $(RES)
 
 # Headless unit tests for the core, built with ASan + UBSan.
 TEST_SRC := $(filter-out $(EXCLUDE),$(wildcard src/util/*.c src/config/*.c src/vt/*.c \
-                src/highlight/*.c src/ui/*.c src/sessions/*.c src/remote/*.c)) \
+                src/highlight/*.c src/ui/*.c src/sessions/*.c src/remote/*.c)) src/update/update.c \
             src/input/keys.c src/input/click.c src/input/mouse.c src/input/keybind.c \
             src/app/layout.c src/app/banner.c src/render/boxdraw.c tests/test_core.c \
             $(if $(WINDOWS),src/pty/conpty_win.c)

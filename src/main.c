@@ -2,6 +2,7 @@
  * Application entry point: CLI, window, event loop, and the glue between
  * panes (shell sessions), tabs/splits, input and the renderer.
  */
+#include <time.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -43,6 +44,7 @@
 #include "ui/sidebar.h"
 #include "ui/tabbar.h"
 #include "ui/url.h"
+#include "update/updater.h"
 #include "util/log.h"
 #include "util/mem.h"
 #include "util/os.h"
@@ -95,6 +97,17 @@ typedef struct app {
     bool          need_render;
     float         wheel_accum;
     int           exit_status;
+
+    /* Update check (Windows only; upd stays nullptr elsewhere) */
+    te_updater     *upd;
+    te_update_state upd_state;
+    char            upd_state_path[TE_PATH_MAX];
+    uint64_t        upd_due_ms;        /* when the automatic check runs; 0 none */
+    bool            upd_manual;        /* asked for: also report "up to date" and errors */
+    bool            upd_downloading;
+    bool            upd_offer_pending; /* another question was open: offer when it closes */
+    bool            upd_install_pending;
+    te_version      upd_version;       /* the version on offer */
 
     uint64_t      last_input_ms;
     bool          cursor_on;
@@ -1662,6 +1675,7 @@ static void swap_with(app *a, te_pane *p, te_pane *other)
 }
 static void tab_ui_key(app *a, const te_event *ev, uint32_t kmods);
 static void tab_ui_text(app *a, const char *utf8);
+static void check_updates_now(app *a);
 
 static void do_action(app *a, te_action act)
 {
@@ -1733,6 +1747,7 @@ static void do_action(app *a, te_action act)
     case TE_ACT_SIDEBAR_SESSIONS: sidebar_show_tab(&a->sb, TE_SB_SESSIONS); break;
     case TE_ACT_SIDEBAR_FILES:    sidebar_show_tab(&a->sb, TE_SB_FILES); break;
     case TE_ACT_SIDEBAR_SNIPPETS: sidebar_show_tab(&a->sb, TE_SB_SNIPPETS); break;
+    case TE_ACT_CHECK_UPDATES:    check_updates_now(a); break;
     case TE_ACT_QUICK_CONNECT:    layout_sidebar(a); sidebar_quick_connect(&a->sb); break;
     case TE_ACT_SEND_BREAK:       send_break(a); break;
     case TE_ACT_NONE:
@@ -2298,8 +2313,217 @@ static void request_quit(app *a, bool forced)
     a->need_render = true;
 }
 
+/* ------------------------------------------------------------------------- */
+/* Updates (Windows) */
+
+static size_t connected_sessions(app *a)
+{
+    size_t n = 0;
+    te_pane *all[MAX_PANES] = { 0 };
+    size_t np = layout_all_panes(&a->layout, all, TE_ARRAY_LEN(all));
+    for (size_t i = 0; i < np; i++) {
+        const te_pane *p = all[i];
+        n += p->sess != nullptr && p->sess->s.type != TE_SESS_LOCAL && !p->exited && !p->disconnected;
+    }
+    return n;
+}
+
+static void update_save_state(app *a)
+{
+    if (a->upd_state_path[0] != '\0' && update_state_save(a->upd_state_path, &a->upd_state) != TE_OK) {
+        LOG_D("update: could not save %s", a->upd_state_path);
+    }
+}
+
+static void update_offer(app *a)
+{
+    if (a->tb.confirm.open) {
+        a->upd_offer_pending = true;   /* never replace a question already on screen */
+        return;
+    }
+    char theirs[TE_UPD_VERSION_MAX] = { 0 };
+    update_version_str(&a->upd_version, theirs, sizeof theirs);
+    bool all = false;
+    bool inst = updater_installed(&all);
+    menu_close(&a->tb.menu);
+    tabbar_edit_end(&a->tb);
+    form_init(&a->tb.confirm, TE_TB_CONFIRM_UPDATE, "Update available", inst ? "Update now" : "Open download page");
+    (void)str_fmt(a->tb.confirm.message, sizeof a->tb.confirm.message,
+                  "%s %s is available (you have %s).\n%s", APP_DISPLAY_NAME, theirs, APP_VERSION,
+                  inst ? "Update now downloads it from gitlab.com and checks it, then " APP_DISPLAY_NAME
+                         " closes, installs it and opens again. Cancel asks again tomorrow."
+                       : "This copy was not installed with the installer: get the new version from the release "
+                         "page. Cancel asks again tomorrow.");
+    (void)form_add(&a->tb.confirm, 1, TE_FIELD_CHECK, "Skip this version", nullptr);
+    a->tb.confirm.focus = (int)a->tb.confirm.n;   /* the OK button */
+    te_painter p = ui_painter(a);
+    form_layout(&a->tb.confirm, &p, (float)a->width, (float)a->height);
+    a->need_render = true;
+}
+
+static void update_install_now(app *a)
+{
+    if (updater_install(a->upd) == TE_OK) {
+        LOG_I("update: installer started; closing");
+        a->running = false;
+    } else {
+        show_toast(a, "Could not start the installer");
+    }
+}
+
+static void update_ready(app *a)
+{
+    size_t n = connected_sessions(a);
+    if (n == 0) {
+        update_install_now(a);
+        return;
+    }
+    if (a->tb.confirm.open) {
+        a->upd_install_pending = true;
+        return;
+    }
+    char theirs[TE_UPD_VERSION_MAX] = { 0 };
+    update_version_str(&a->upd_version, theirs, sizeof theirs);
+    menu_close(&a->tb.menu);
+    tabbar_edit_end(&a->tb);
+    form_init(&a->tb.confirm, TE_TB_CONFIRM_UPDATE_INSTALL, "Install update", "Install and restart");
+    (void)str_fmt(a->tb.confirm.message, sizeof a->tb.confirm.message,
+                  "%s %s is downloaded and checked. Installing closes %s and its %zu connected session%s; it opens "
+                  "again when done.",
+                  APP_DISPLAY_NAME, theirs, APP_DISPLAY_NAME, n, n == 1 ? "" : "s");
+    a->tb.confirm.danger = true;
+    a->tb.confirm.focus = 1;   /* Cancel, the safe default */
+    te_painter p = ui_painter(a);
+    form_layout(&a->tb.confirm, &p, (float)a->width, (float)a->height);
+    a->need_render = true;
+}
+
+static void update_answer(app *a, te_form_result r)
+{
+    if (r != TE_FORM_SUBMIT && r != TE_FORM_CANCEL) {
+        return;   /* the checkbox changed */
+    }
+    bool skip = form_checked(&a->tb.confirm, 1);
+    a->tb.confirm.open = false;
+    if (skip) {
+        update_version_str(&a->upd_version, a->upd_state.skip, sizeof a->upd_state.skip);
+        update_save_state(a);
+        show_toast(a, "This version will not be offered again");
+        return;
+    }
+    if (r != TE_FORM_SUBMIT) {
+        return;
+    }
+    bool all = false;
+    if (!updater_installed(&all)) {
+        char url[160] = { 0 };
+        if (update_page_url(&a->upd_version, url, sizeof url) == TE_OK && url_open(url) == TE_OK) {
+            show_toast(a, "Opening the release page");
+        } else {
+            show_toast(a, "Could not open the release page");
+        }
+        return;
+    }
+    if (updater_start_download(a->upd, &a->upd_version)) {
+        a->upd_downloading = true;
+        show_toast(a, "Downloading the update...");
+    }
+}
+
+static void check_updates_now(app *a)
+{
+    if (a->upd == nullptr) {
+        show_toast(a, updater_supported() ? "Update check unavailable" : "Updates come from your package manager");
+        return;
+    }
+    if (updater_start_check(a->upd)) {
+        a->upd_manual = true;
+        show_toast(a, "Checking for updates...");
+    }
+}
+
+/* Start the daily check when due and act on finished jobs. Returns a wait in ms, or -1. */
+static int service_update(app *a, uint64_t now)
+{
+    if (a->upd == nullptr) {
+        return -1;
+    }
+    int timeout = -1;
+    if (a->upd_due_ms != 0) {
+        if (now >= a->upd_due_ms) {
+            a->upd_due_ms = 0;
+            if (a->cfg.check_updates && update_due(&a->upd_state, (int64_t)time(nullptr)) &&
+                updater_start_check(a->upd)) {
+                a->upd_manual = false;
+            }
+        } else {
+            uint64_t wait = a->upd_due_ms - now;
+            timeout = wait > 60000u ? 60000 : (int)wait;
+        }
+    }
+    if (!a->tb.confirm.open && a->upd_offer_pending) {
+        a->upd_offer_pending = false;
+        update_offer(a);
+    } else if (!a->tb.confirm.open && a->upd_install_pending) {
+        a->upd_install_pending = false;
+        update_ready(a);
+    }
+    te_version v = { 0 };
+    char msg[200] = { 0 };
+    char text[260] = { 0 };
+    char ver[TE_UPD_VERSION_MAX] = { 0 };
+    switch (updater_poll(a->upd, &v, msg, sizeof msg)) {
+    case TE_UPD_BUSY:
+        return timeout < 0 || timeout > 250 ? 250 : timeout;
+    case TE_UPD_CURRENT:
+        a->upd_state.last_check = (int64_t)time(nullptr);
+        update_save_state(a);
+        if (a->upd_manual) {
+            (void)str_fmt(text, sizeof text, "%s %s is the latest version", APP_DISPLAY_NAME, APP_VERSION);
+            show_toast(a, text);
+        }
+        break;
+    case TE_UPD_AVAILABLE:
+        a->upd_state.last_check = (int64_t)time(nullptr);
+        update_save_state(a);
+        a->upd_version = v;
+        update_version_str(&v, ver, sizeof ver);
+        if (a->upd_manual || strcmp(ver, a->upd_state.skip) != 0) {
+            update_offer(a);
+        }
+        break;
+    case TE_UPD_READY:
+        a->upd_downloading = false;
+        update_ready(a);
+        break;
+    case TE_UPD_FAILED:
+        LOG_W("update: %s", msg);
+        if (a->upd_manual || a->upd_downloading) {
+            (void)str_fmt(text, sizeof text, "Update failed: %s", msg);
+            show_toast(a, text);
+        }
+        a->upd_downloading = false;
+        break;
+    case TE_UPD_IDLE:
+    default:
+        break;
+    }
+    return timeout;
+}
+
 static void tab_confirm_result(app *a, te_form_result r)
 {
+    if (a->tb.confirm.purpose == TE_TB_CONFIRM_UPDATE) {
+        update_answer(a, r);
+        return;
+    }
+    if (a->tb.confirm.purpose == TE_TB_CONFIRM_UPDATE_INSTALL) {
+        if (r == TE_FORM_SUBMIT) {
+            a->tb.confirm.open = false;
+            update_install_now(a);
+        }
+        return;
+    }
     if (r != TE_FORM_SUBMIT) {
         return;   /* Cancel and Esc close the dialog themselves */
     }
@@ -2440,6 +2664,11 @@ static void tab_ui_key(app *a, const te_event *ev, uint32_t kmods)
 
 static void tab_ui_text(app *a, const char *utf8)
 {
+    if (a->tb.confirm.open) {
+        tab_confirm_result(a, form_text(&a->tb.confirm, utf8));   /* Space ticks a checkbox */
+        a->need_render = true;
+        return;
+    }
     if (a->tb.editing && !a->tb.menu.open && !a->tb.confirm.open) {
         (void)tabbar_edit_text(&a->tb, utf8);
         a->need_render = true;
@@ -3262,6 +3491,7 @@ static void app_destroy(app *a)
         sidebar_destroy(&a->sb);
         a->sb_ready = false;
     }
+    updater_destroy(&a->upd);
     url_destroy(&a->urls);
     watch_destroy(&a->watch);
     TE_FREE(a->pending_paste);
@@ -3305,6 +3535,10 @@ static void run(app *a)
             }
         }
         spawn_reap();
+        int ut = service_update(a, now);
+        if (ut >= 0) {
+            timeout = min_timeout(timeout, ut);
+        }
         int ai = service_anti_idle(a, now);
         if (ai >= 0) {
             timeout = min_timeout(timeout, ai);
@@ -3485,6 +3719,17 @@ int main(int argc, char **argv)
         a.sb_ready = true;
     }
     apply_files_config(&a);
+    /* Windows: the daily update check, 15 s after start so it never slows the first window. */
+    if (updater_supported() && updater_create(&a.upd) == TE_OK) {
+        char cfgdir[TE_PATH_MAX] = { 0 };
+        if (paths_config_dir(cfgdir, sizeof cfgdir) == TE_OK &&
+            str_fmt(a.upd_state_path, sizeof a.upd_state_path, "%s/update.ini", cfgdir) == TE_OK) {
+            update_state_load(a.upd_state_path, &a.upd_state);
+        } else {
+            a.upd_state_path[0] = '\0';
+        }
+        a.upd_due_ms = plat_ticks_ms() + 15000u;
+    }
 #ifdef _WIN32
     {
         /* No runtime directory here: %LOCALAPPDATA%, which only this user can read. */
