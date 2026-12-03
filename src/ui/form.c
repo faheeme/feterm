@@ -93,7 +93,10 @@ void form_wipe(te_form *f)
     for (size_t i = 0; i < f->n; i++) {
         explicit_bzero(f->f[i].value, sizeof f->f[i].value);
         f->f[i].cursor = 0;
+        f->f[i].anchor = 0;
+        f->f[i].sel = false;
     }
+    f->dragging = false;
 }
 
 void form_set_error(te_form *f, const char *msg)
@@ -127,6 +130,33 @@ static bool is_cont(char c)
     return ((unsigned char)c & 0xC0u) == 0x80u;
 }
 
+bool field_sel_range(const te_form_field *fl, size_t *a, size_t *b)
+{
+    size_t len = strlen(fl->value);
+    if (!fl->sel || fl->anchor == fl->cursor || fl->anchor > len || fl->cursor > len) {
+        return false;
+    }
+    *a = fl->anchor < fl->cursor ? fl->anchor : fl->cursor;
+    *b = fl->anchor < fl->cursor ? fl->cursor : fl->anchor;
+    return true;
+}
+
+/* Remove the selected bytes; true if there were any. */
+static bool delete_sel(te_form_field *fl)
+{
+    size_t a = 0;
+    size_t b = 0;
+    if (!field_sel_range(fl, &a, &b)) {
+        fl->sel = false;
+        return false;
+    }
+    size_t cur = strlen(fl->value);
+    memmove(fl->value + a, fl->value + b, cur - b + 1);
+    fl->cursor = a;
+    fl->sel = false;
+    return true;
+}
+
 bool field_insert(te_form_field *fl, const char *utf8)
 {
     /* Keep only complete, printable characters; numbers take digits only. */
@@ -157,9 +187,17 @@ bool field_insert(te_form_field *fl, const char *utf8)
     }
     clean[k] = '\0';
     size_t cur = strlen(fl->value);
-    if (k == 0 || cur + k > fl->maxlen || cur + k >= sizeof fl->value || fl->cursor > cur) {
+    size_t sa = 0;
+    size_t sb = 0;
+    size_t gone = field_sel_range(fl, &sa, &sb) ? sb - sa : 0;   /* typing replaces the selection */
+    if (k == 0 || cur - gone + k > fl->maxlen || cur - gone + k >= sizeof fl->value || fl->cursor > cur) {
         return false;
     }
+    if (gone > 0) {
+        (void)delete_sel(fl);
+        cur -= gone;
+    }
+    fl->sel = false;
     memmove(fl->value + fl->cursor + k, fl->value + fl->cursor, cur - fl->cursor + 1);
     memcpy(fl->value + fl->cursor, clean, k);
     fl->cursor += k;
@@ -168,6 +206,9 @@ bool field_insert(te_form_field *fl, const char *utf8)
 
 void field_backspace(te_form_field *fl)
 {
+    if (delete_sel(fl)) {
+        return;
+    }
     size_t cur = strlen(fl->value);
     if (fl->cursor == 0 || fl->cursor > cur) {
         return;
@@ -182,6 +223,9 @@ void field_backspace(te_form_field *fl)
 
 void field_delete(te_form_field *fl)
 {
+    if (delete_sel(fl)) {
+        return;
+    }
     size_t cur = strlen(fl->value);
     if (fl->cursor >= cur) {
         return;
@@ -304,6 +348,31 @@ static te_form_result jump_choice(te_form_field *fl, const char *utf8)
     return TE_FORM_NONE;
 }
 
+/*
+ * Before a cursor move: with Shift, start (or keep) a selection from where the cursor is;
+ * without, drop the selection. Returns true when the move is already done: a plain Left or
+ * Right with a selection only collapses it to that side, as text editors do.
+ */
+static bool before_move(te_form_field *fl, uint32_t mods, int dir)
+{
+    if ((mods & TE_MOD_SHIFT) != 0) {
+        if (!fl->sel || fl->anchor == fl->cursor) {
+            fl->anchor = fl->cursor;
+            fl->sel = true;
+        }
+        return false;
+    }
+    size_t a = 0;
+    size_t b = 0;
+    bool had = field_sel_range(fl, &a, &b);
+    fl->sel = false;
+    if (had && dir != 0) {
+        fl->cursor = dir < 0 ? a : b;
+        return true;
+    }
+    return false;
+}
+
 te_form_result form_key(te_form *f, te_key key, uint32_t mods)
 {
     if (!f->open) {
@@ -329,14 +398,22 @@ te_form_result form_key(te_form *f, te_key key, uint32_t mods)
         move_focus(f, (mods & TE_MOD_SHIFT) != 0 ? -1 : 1);
         return TE_FORM_NONE;
     case TE_KEY_UP:
-        if (!ml || !field_move_line(fl, -1)) move_focus(f, -1);
+    case TE_KEY_DOWN: {
+        int dir = key == TE_KEY_UP ? -1 : 1;
+        if (ml) {
+            (void)before_move(fl, mods, 0);
+            if (field_move_line(fl, dir)) return TE_FORM_NONE;
+            if ((mods & TE_MOD_SHIFT) != 0) {   /* Shift past the first or last line: to its end */
+                fl->cursor = dir < 0 ? 0 : strlen(fl->value);
+                return TE_FORM_NONE;
+            }
+        }
+        move_focus(f, dir);
         return TE_FORM_NONE;
-    case TE_KEY_DOWN:
-        if (!ml || !field_move_line(fl, 1)) move_focus(f, 1);
-        return TE_FORM_NONE;
+    }
     case TE_KEY_LEFT:
         if (text) {
-            field_move(fl, -1);
+            if (!before_move(fl, mods, -1)) field_move(fl, -1);
             return TE_FORM_NONE;
         }
         if (fl != nullptr) {
@@ -346,7 +423,7 @@ te_form_result form_key(te_form *f, te_key key, uint32_t mods)
         return TE_FORM_NONE;
     case TE_KEY_RIGHT:
         if (text) {
-            field_move(fl, 1);
+            if (!before_move(fl, mods, 1)) field_move(fl, 1);
             return TE_FORM_NONE;
         }
         if (fl != nullptr) {
@@ -355,10 +432,12 @@ te_form_result form_key(te_form *f, te_key key, uint32_t mods)
         if ((size_t)f->focus == f->n) f->focus = (int)f->n + 1;
         return TE_FORM_NONE;
     case TE_KEY_HOME:
+        if (text) (void)before_move(fl, mods, 0);
         if (ml) fl->cursor = line_start(fl->value, TE_MIN(fl->cursor, strlen(fl->value)));
         else if (text) fl->cursor = 0;
         return TE_FORM_NONE;
     case TE_KEY_END:
+        if (text) (void)before_move(fl, mods, 0);
         if (ml) {
             size_t c0 = TE_MIN(fl->cursor, strlen(fl->value));
             fl->cursor = c0 + strcspn(fl->value + c0, "\n");
@@ -529,8 +608,56 @@ static size_t ml_first_line(const te_form_field *fl)
     return cl + 1 > TE_FORM_ML_ROWS ? cl + 1 - TE_FORM_ML_ROWS : 0;
 }
 
+static bool text_kind(const te_form_field *fl)
+{
+    return fl->kind == TE_FIELD_TEXT || fl->kind == TE_FIELD_NUMBER || fl->kind == TE_FIELD_SECRET ||
+           fl->kind == TE_FIELD_MULTILINE;
+}
+
+/* Byte offset in fl nearest to (x, y), for a field whose row starts at top. */
+static size_t pos_at(const te_form *f, const te_painter *p, const te_form_field *fl, float top, float x, float y)
+{
+    form_geo g = geometry(f, p);
+    float fx = f->x + PAD(p) + g.label_w;
+    size_t want = x > fx ? (size_t)((x - fx) / p->cell_w) : 0;
+    if (fl->kind == TE_FIELD_MULTILINE) {
+        float dy = y - top;
+        size_t line = dy > 0.0f ? (size_t)(dy / (p->cell_h * 1.15f)) : 0;
+        size_t first = ml_first_line(fl);
+        size_t ls = 0;
+        for (size_t k = 0; k < first + line; k++) {
+            size_t le = ls + strcspn(fl->value + ls, "\n");
+            if (fl->value[le] == '\0') {
+                /* Below the last line: its end. */
+                return dy > 0.0f ? le : ls;
+            }
+            ls = le + 1;
+        }
+        return line_at_col(fl->value, ls, want);
+    }
+    return ui_text_fit(fl->value, want);
+}
+
+/* Top of field i's row. */
+static float field_top(const te_form *f, const te_painter *p, size_t i)
+{
+    float top = geometry(f, p).fields_top;
+    for (size_t k = 0; k < i && k < f->n; k++) {
+        if (!f->f[k].hidden) {
+            top += field_h(f, p, &f->f[k]);
+        }
+    }
+    return top;
+}
+
 te_form_result form_click(te_form *f, float x, float y, const te_painter *p)
 {
+    return form_press(f, x, y, p, 0);
+}
+
+te_form_result form_press(te_form *f, float x, float y, const te_painter *p, uint32_t mods)
+{
+    f->dragging = false;
     if (!f->open) {
         return TE_FORM_NONE;
     }
@@ -556,6 +683,7 @@ te_form_result form_click(te_form *f, float x, float y, const te_painter *p)
             continue;
         }
         if (y >= top && y < top + field_h(f, p, fl)) {
+            bool was_focused = f->focus == (int)i;
             f->focus = (int)i;
             float fx = f->x + PAD(p) + g.label_w;
             if (fl->kind == TE_FIELD_CHOICE || fl->kind == TE_FIELD_CHECK) {
@@ -563,26 +691,80 @@ te_form_result form_click(te_form *f, float x, float y, const te_painter *p)
                 float mid = fx + (f->x + f->w - PAD(p) - fx) / 2.0f;
                 return cycle_choice(fl, fl->kind == TE_FIELD_CHOICE && x < mid ? -1 : 1);
             }
-            /* Put the text cursor near the click. */
-            size_t want = x > fx ? (size_t)((x - fx) / p->cell_w) : 0;
-            if (fl->kind == TE_FIELD_MULTILINE) {
-                size_t line = (size_t)((y - top) / (p->cell_h * 1.15f));
-                size_t first = ml_first_line(fl);
-                size_t ls = 0;
-                for (size_t k = 0; k < first + line; k++) {
-                    size_t le = ls + strcspn(fl->value + ls, "\n");
-                    if (fl->value[le] == '\0') break;
-                    ls = le + 1;
-                }
-                fl->cursor = line_at_col(fl->value, ls, want);
-                return TE_FORM_NONE;
+            /* Put the text cursor near the click; Shift+click extends the selection. */
+            size_t pos = pos_at(f, p, fl, top, x, y);
+            if ((mods & TE_MOD_SHIFT) != 0 && was_focused) {
+                if (!fl->sel || fl->anchor == fl->cursor) fl->anchor = fl->cursor;
+            } else {
+                fl->anchor = pos;
             }
-            fl->cursor = ui_text_fit(fl->value, want);
+            fl->cursor = pos;
+            fl->sel = true;
+            f->dragging = true;
             return TE_FORM_NONE;
         }
         top += field_h(f, p, fl);
     }
     return TE_FORM_NONE;
+}
+
+bool form_drag(te_form *f, float x, float y, const te_painter *p)
+{
+    if (!f->open || !f->dragging || f->focus < 0 || (size_t)f->focus >= f->n) {
+        return false;
+    }
+    te_form_field *fl = &f->f[f->focus];
+    if (!text_kind(fl)) {
+        return false;
+    }
+    size_t pos = pos_at(f, p, fl, field_top(f, p, (size_t)f->focus), x, y);
+    if (pos == fl->cursor) {
+        return false;
+    }
+    if (!fl->sel) {
+        fl->anchor = fl->cursor;
+        fl->sel = true;
+    }
+    fl->cursor = pos;
+    return true;
+}
+
+void form_release(te_form *f)
+{
+    f->dragging = false;
+}
+
+void form_select_all(te_form *f)
+{
+    if (f->focus < 0 || (size_t)f->focus >= f->n || !text_kind(&f->f[f->focus])) {
+        return;
+    }
+    te_form_field *fl = &f->f[f->focus];
+    fl->anchor = 0;
+    fl->cursor = strlen(fl->value);
+    fl->sel = true;
+}
+
+bool form_selection(const te_form *f, char *out, size_t outsz)
+{
+    if (outsz == 0 || f->focus < 0 || (size_t)f->focus >= f->n) {
+        return false;
+    }
+    const te_form_field *fl = &f->f[f->focus];
+    size_t a = 0;
+    size_t b = 0;
+    if (!text_kind(fl) || fl->kind == TE_FIELD_SECRET || !field_sel_range(fl, &a, &b)) {
+        return false;   /* a password is never copied */
+    }
+    return str_copy_n(out, outsz, fl->value + a, b - a) == TE_OK;
+}
+
+bool form_delete_selection(te_form *f)
+{
+    if (f->focus < 0 || (size_t)f->focus >= f->n || !text_kind(&f->f[f->focus])) {
+        return false;
+    }
+    return delete_sel(&f->f[f->focus]);
 }
 
 int form_field_at(const te_form *f, float x, float y, const te_painter *p)
@@ -622,6 +804,28 @@ static void draw_wrapped(const te_painter *p, float x, float y, const char *msg,
         if (*s == '\n' || *s == ' ') s++;
         y += p->cell_h * 1.2f;
     }
+}
+
+/*
+ * Shade the part of the selection [sa, sb) that falls on one shown line of value, which
+ * shows bytes [from, to) starting at x. A selected line break shows as one extra cell.
+ */
+static void draw_sel(const te_painter *p, float x, float y, const char *value, size_t from, size_t to, size_t sa,
+                     size_t sb, size_t cols, bool has_newline, uint32_t rgb)
+{
+    size_t a = sa > from ? sa : from;
+    size_t b = sb < to ? sb : to;
+    bool nl = has_newline && sb > to && sa <= to;
+    if (a > b || (a == b && !nl)) {
+        return;
+    }
+    size_t c0 = col_of(value, from, a);
+    size_t c1 = col_of(value, from, b) + (nl ? 1u : 0u);
+    if (c0 >= cols) {
+        return;
+    }
+    if (c1 > cols) c1 = cols;
+    ui_rect(p, TE_LAYER_OVERLAY, x + (float)c0 * p->cell_w, y, (float)(c1 - c0) * p->cell_w, p->cell_h, rgb, 1.0f);
 }
 
 void form_draw(const te_form *f, const te_painter *p, const te_ui_colors *c)
@@ -692,6 +896,12 @@ void form_draw(const te_form *f, const te_painter *p, const te_ui_colors *c)
                 skip_cols--;
                 ccol--;
             }
+            size_t sa = 0;
+            size_t sb = 0;
+            if (foc && field_sel_range(fl, &sa, &sb)) {
+                draw_sel(p, tx, ty, fl->value, (size_t)(shown - fl->value), strlen(fl->value), sa, sb, fcols, false,
+                         c->sel_bg);
+            }
             ui_text(p, TE_LAYER_OVERLAY, tx, ty, shown, fcols, c->fg, false);
             if (foc) {
                 ui_rect(p, TE_LAYER_OVERLAY, tx + (float)ccol * p->cell_w, ty, 2.0f * s, p->cell_h, c->accent, 1.0f);
@@ -728,12 +938,19 @@ void form_draw(const te_form *f, const te_painter *p, const te_ui_colors *c)
             for (size_t k = 0; k < lim; k++) cur_line += fl->value[k] == '\n';
             const char *v = fl->value;
             size_t ln = 0;
+            size_t sa = 0;
+            size_t sb = 0;
+            bool has_sel = foc && field_sel_range(fl, &sa, &sb);
             for (;;) {
                 size_t len = strcspn(v, "\n");
                 if (ln >= first && ln < first + TE_FORM_ML_ROWS) {
                     char line[TE_FORM_VALUE_MAX] = { 0 };
                     (void)str_copy_n(line, sizeof line, v, len);
                     float ly = ty + (float)(ln - first) * p->cell_h * 1.15f;
+                    if (has_sel) {
+                        size_t ls = (size_t)(v - fl->value);
+                        draw_sel(p, tx, ly, fl->value, ls, ls + len, sa, sb, fcols, v[len] == '\n', c->sel_bg);
+                    }
                     ui_text(p, TE_LAYER_OVERLAY, tx, ly, line, fcols, c->fg, false);
                     if (foc && ln == cur_line) {
                         size_t cc = col_of(fl->value, (size_t)(v - fl->value), lim);

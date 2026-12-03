@@ -1329,7 +1329,9 @@ bool sidebar_button(te_sidebar *sb, float x, float y, int button, bool down, uin
     sb->mouse_y = y;
     if (sb->form.open) {
         if (down && button == 0) {
-            handle_form_result(sb, form_click(&sb->form, x, y, &p));
+            handle_form_result(sb, form_press(&sb->form, x, y, &p, mods));
+        } else if (!down && button == 0) {
+            form_release(&sb->form);
         }
         return true;
     }
@@ -1466,6 +1468,11 @@ bool sidebar_motion(te_sidebar *sb, float x, float y, bool left_down)
     sb->mouse_x = x;
     sb->mouse_y = y;
     if (sb->form.open) {
+        if (left_down) {
+            (void)form_drag(&sb->form, x, y, &p);   /* selecting text in a field */
+        } else {
+            form_release(&sb->form);
+        }
         return true;
     }
     if (sb->menu.open) {
@@ -1542,9 +1549,26 @@ static void move_sel(te_sidebar *sb, int dir)
 
 bool sidebar_key(te_sidebar *sb, te_key key, uint32_t cp, uint32_t mods)
 {
-    (void)cp;
     te_painter p = metrics(sb);
     if (sb->form.open) {
+        /* Ctrl+A / C / X (Cmd on macOS): select all, copy, cut. */
+        bool cmd = key == TE_KEY_CHAR && (mods & (TE_MOD_CTRL | TE_MOD_SUPER)) != 0 && (mods & TE_MOD_ALT) == 0;
+        uint32_t lc = cp >= 'A' && cp <= 'Z' ? cp + 32u : cp;
+        if (cmd && lc == 'a') {
+            form_select_all(&sb->form);
+            return true;
+        }
+        if (cmd && (lc == 'c' || lc == 'x')) {
+            char text[TE_FORM_VALUE_MAX] = { 0 };
+            if (form_selection(&sb->form, text, sizeof text) && sb->host.copy != nullptr) {
+                sb->host.copy(sb->host.user, text);
+                if (lc == 'x') {
+                    (void)form_delete_selection(&sb->form);
+                }
+            }
+            explicit_bzero(text, sizeof text);
+            return true;
+        }
         handle_form_result(sb, form_key(&sb->form, key, mods));
         return true;
     }

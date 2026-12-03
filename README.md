@@ -399,8 +399,9 @@ The Snippets tab (Ctrl+Shift+3) keeps commands you send often, in folders.
   `{{` and `}}` send a literal brace. A value can't add a line or an escape sequence.
 - **Editing:** "+ Snippet", or right-click → Edit. The Command(s) box takes one or more
   commands, one per line (Enter starts a new one, Ctrl+Enter or Cmd+Enter saves). Paste with
-  Ctrl+V, Shift+Insert, Ctrl+Shift+V or the paste mouse button; this works in every sidebar
-  dialog. Type in the tab to filter by name,
+  Ctrl+V, Shift+Insert, Ctrl+Shift+V or the paste mouse button. Select text by dragging,
+  Shift+click, Shift with the arrows, Home or End, or Ctrl+A for everything; then type or paste
+  over it, Delete it, or copy (Ctrl+C) or cut (Ctrl+X) it. This works in every sidebar dialog. Type in the tab to filter by name,
   description or command.
 
 Snippets are plain files, the same on every system: `~/.config/feterm/snippets/<folder>/<name>.ini`

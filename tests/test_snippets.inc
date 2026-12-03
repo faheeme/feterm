@@ -126,6 +126,69 @@ static void test_multiline_field(void)
     CHECK(saw[0] && saw[1]);
     CHECK(form_field_at(&f, f.x + f.w - 20.0f, f.y + f.h - 8.0f, &p) == -1);   /* the button row */
     CHECK(form_field_at(&f, f.x - 5.0f, f.y + 50.0f, &p) == -1);               /* outside */
+
+    /* Selection: Ctrl+A then typing replaces everything; Shift+arrows select; Backspace removes. */
+    f.focus = 0;
+    char sel[TE_FORM_VALUE_MAX] = { 0 };
+    form_select_all(&f);
+    CHECK(form_selection(&f, sel, sizeof sel) && strcmp(sel, fl->value) == 0);
+    CHECK(form_text(&f, "show ver") == TE_FORM_CHANGED && strcmp(fl->value, "show ver") == 0);
+    CHECK(!form_selection(&f, sel, sizeof sel));                                  /* nothing selected now */
+    (void)form_key(&f, TE_KEY_HOME, 0);
+    (void)form_key(&f, TE_KEY_RIGHT, TE_MOD_SHIFT);
+    (void)form_key(&f, TE_KEY_RIGHT, TE_MOD_SHIFT);
+    (void)form_key(&f, TE_KEY_RIGHT, TE_MOD_SHIFT);
+    (void)form_key(&f, TE_KEY_RIGHT, TE_MOD_SHIFT);
+    CHECK(form_selection(&f, sel, sizeof sel) && strcmp(sel, "show") == 0);
+    CHECK(form_key(&f, TE_KEY_BACKSPACE, 0) == TE_FORM_CHANGED && strcmp(fl->value, " ver") == 0 && fl->cursor == 0);
+    /* Shift+Down across lines, then a plain Left collapses to the start. */
+    fl->value[0] = '\0';
+    fl->cursor = 0;
+    fl->sel = false;
+    CHECK(form_text(&f, "one\ntwo\nthree") == TE_FORM_CHANGED);
+    (void)form_key(&f, TE_KEY_UP, 0);
+    (void)form_key(&f, TE_KEY_UP, 0);
+    (void)form_key(&f, TE_KEY_HOME, 0);
+    (void)form_key(&f, TE_KEY_DOWN, TE_MOD_SHIFT);
+    CHECK(form_selection(&f, sel, sizeof sel) && strcmp(sel, "one\n") == 0);
+    (void)form_key(&f, TE_KEY_END, TE_MOD_SHIFT);
+    CHECK(form_selection(&f, sel, sizeof sel) && strcmp(sel, "one\ntwo") == 0);
+    CHECK(form_delete_selection(&f) && strcmp(fl->value, "\nthree") == 0);
+    CHECK(form_text(&f, "x") == TE_FORM_CHANGED && strcmp(fl->value, "x\nthree") == 0);
+    (void)form_key(&f, TE_KEY_LEFT, TE_MOD_SHIFT);
+    (void)form_key(&f, TE_KEY_LEFT, 0);                                           /* collapse, no move */
+    CHECK(fl->cursor == 0 && !form_selection(&f, sel, sizeof sel));
+    /* Too long to fit even after removing the selection: refused whole, nothing lost. */
+    fl->maxlen = 9;
+    form_select_all(&f);
+    CHECK(form_text(&f, "0123456789") == TE_FORM_NONE && strcmp(fl->value, "x\nthree") == 0);
+    CHECK(form_text(&f, "012345678") == TE_FORM_CHANGED && strcmp(fl->value, "012345678") == 0);
+    fl->maxlen = TE_FORM_VALUE_MAX - 1;
+
+    /* Mouse: press in the box, drag down, release: a selection; a password is never copied. */
+    form_layout(&f, &p, 1200.0f, 700.0f);
+    fl->value[0] = '\0';
+    fl->cursor = 0;
+    CHECK(form_text(&f, "alpha\nbravo\ncharlie") == TE_FORM_CHANGED);
+    float bx = 0.0f;
+    float by = 0.0f;
+    for (float y = f.y; y < f.y + f.h && by == 0.0f; y += 1.0f) {
+        if (form_field_at(&f, f.x + f.w - 20.0f, y, &p) == 0) by = y + 2.0f;
+    }
+    for (float x = f.x; x < f.x + f.w && bx == 0.0f; x += 1.0f) {
+        if (form_field_at(&f, x, by, &p) == 0) bx = x + 1.0f;
+    }
+    CHECK(form_press(&f, bx, by, &p, 0) == TE_FORM_NONE && f.dragging && f.focus == 0 && fl->cursor == 0);
+    CHECK(form_drag(&f, bx + 8.0f * 3.0f + 2.0f, by + 16.0f * 1.15f, &p));        /* row 2, column 3 */
+    form_release(&f);
+    CHECK(!f.dragging && form_selection(&f, sel, sizeof sel) && strcmp(sel, "alpha\nbra") == 0);
+    CHECK(form_press(&f, bx + 8.0f * 5.0f + 2.0f, by, &p, TE_MOD_SHIFT) == TE_FORM_NONE);   /* Shift+click */
+    CHECK(form_selection(&f, sel, sizeof sel) && strcmp(sel, "alpha") == 0);
+    te_form_field *pw = form_add(&f, 3, TE_FIELD_SECRET, "Password", "hunter2");
+    CHECK(pw != nullptr);
+    f.focus = 2;
+    form_select_all(&f);
+    CHECK(!form_selection(&f, sel, sizeof sel));
 }
 
 static size_t g_snip_sends;

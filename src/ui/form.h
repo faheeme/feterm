@@ -6,6 +6,10 @@
  * A multi-line field takes Enter as a new line and Up/Down move between its
  * lines; Ctrl+Enter (Cmd+Enter on macOS) submits from it.
  *
+ * Text can be selected: Shift with the arrows, Home or End, dragging with the
+ * mouse, Shift+click, or Ctrl+A. Typing, pasting, Backspace and Delete replace
+ * the selection; the caller copies it with form_selection (never a password).
+ *
  * Text editing is UTF-8 aware and bounded: nothing longer than the field's
  * limit is ever accepted, and control characters are dropped.
  */
@@ -32,6 +36,8 @@ typedef struct te_form_field {
     char                label[40];
     char                value[TE_FORM_VALUE_MAX];
     size_t              cursor;       /* byte offset into value */
+    size_t              anchor;       /* other end of the selection (when sel) */
+    bool                sel;          /* a selection is active if also anchor != cursor */
     size_t              maxlen;       /* bytes, < TE_FORM_VALUE_MAX */
     char                placeholder[64];
     const char *const  *choices;      /* not owned; must outlive the form */
@@ -58,6 +64,7 @@ typedef struct te_form {
     int            focus;             /* field index; n = OK, n + 1 = Cancel */
     float          x, y, w, h;        /* set by form_layout */
     float          row_h;             /* field row height (smaller in a short window) */
+    bool           dragging;          /* the left button went down in a text field */
 } te_form;
 
 void form_init(te_form *f, int purpose, const char *title, const char *ok_label);
@@ -79,6 +86,18 @@ bool form_checked(const te_form *f, int id);
 te_form_result form_key(te_form *f, te_key key, uint32_t mods);
 te_form_result form_text(te_form *f, const char *utf8);    /* typed or pasted text */
 te_form_result form_click(te_form *f, float x, float y, const te_painter *p);
+/* form_click with modifiers: Shift+click in the focused text field extends its selection,
+ * and a press in a text field starts a drag selection. */
+te_form_result form_press(te_form *f, float x, float y, const te_painter *p, uint32_t mods);
+/* The pointer moved with the left button held: extend the drag selection. True if it changed. */
+bool form_drag(te_form *f, float x, float y, const te_painter *p);
+void form_release(te_form *f);
+/* Select everything in the focused text field. */
+void form_select_all(te_form *f);
+/* The focused field's selected text into out (false: none, or a password field). */
+bool form_selection(const te_form *f, char *out, size_t outsz);
+/* Remove the focused field's selection (cut). True if something was removed. */
+bool form_delete_selection(te_form *f);
 /* Index of the text-like field (text, number, secret, multi-line) under the point, or -1. */
 int form_field_at(const te_form *f, float x, float y, const te_painter *p);
 
@@ -90,6 +109,8 @@ bool field_insert(te_form_field *fl, const char *utf8);
 void field_backspace(te_form_field *fl);
 void field_delete(te_form_field *fl);
 void field_move(te_form_field *fl, int dir);
+/* The selected byte range [*a, *b) of fl; false if nothing is selected. */
+bool field_sel_range(const te_form_field *fl, size_t *a, size_t *b);
 /* Multi-line fields: move the cursor one line up (-1) or down (1), keeping the column.
  * Returns false at the first or last line. */
 bool field_move_line(te_form_field *fl, int dir);
