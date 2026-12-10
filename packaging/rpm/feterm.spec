@@ -1,5 +1,5 @@
 Name:           feterm
-Version:        0.6.1
+Version:        0.7.0
 Release:        1%{?dist}
 Summary:        Modern terminal emulator with network-device syntax highlighting
 License:        MIT
@@ -46,6 +46,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.gitlab.faheeme.%{n
 %config(noreplace) %{_sysconfdir}/dnf/repos.override.d/50-feterm.repo
 
 %changelog
+* Thu Dec 10 2026 Faheem Essack <faheem.essack@gmail.com> - 0.7.0-1
+- FeLogin: optional automatic SSH/Telnet login and enable from a private
+  RANCID-style .feloginrc (off by default)
+
 * Thu Dec 03 2026 Faheem Essack <faheem.essack@gmail.com> - 0.6.1-1
 - Fix a test that read an uninitialised dialog (failed Ubuntu builds of 0.6.0)
 
