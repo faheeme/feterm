@@ -25,8 +25,14 @@ jobs:
         include:
           - runner: macos-15        # Apple Silicon; bundle runs on macOS 15 and newer (macos-14 is retired)
             arch: arm64
+            deps: brew              # Homebrew bottles, Homebrew's LLVM
+            fuzz: true
           - runner: macos-15-intel  # Intel; bundle runs on macOS 15 and newer
             arch: x86_64
+            # Homebrew has no bottles for Intel any more (it would compile LLVM for hours):
+            # packaging/macos/build-deps.sh builds the libraries, Apple's clang compiles.
+            deps: source
+            fuzz: false             # Apple's clang has no libFuzzer
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -37,16 +43,38 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Dependencies
+      - name: Xcode
         run: |
-          # The newest Xcode on the image: an older ld cannot read objects from Homebrew's LLVM.
+          # The newest Xcode on the image: an older ld cannot read objects from Homebrew's LLVM,
+          # and an older Apple clang lacks C23.
           xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
           echo "using $xcode"
+
+      - name: Dependencies (Homebrew)
+        if: matrix.deps == 'brew'
+        run: |
           brew install llvm lld sdl3 pcre2 freetype fontconfig pkgconf dylibbundler
-          # Apple's clang lags upstream; C23 (<stdckdint.h>, nullptr) and libFuzzer need Homebrew's.
+          # libFuzzer needs Homebrew's clang (Apple's has none), so it builds everything here.
           echo "CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV"
           echo "FUZZ_CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV"
+
+      - name: Cache the libraries built from source
+        if: matrix.deps == 'source'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/feterm-deps
+          key: deps-${{ matrix.runner }}-${{ hashFiles('packaging/macos/build-deps.sh') }}
+
+      - name: Dependencies (from source)
+        if: matrix.deps == 'source'
+        run: |
+          packaging/macos/build-deps.sh "$HOME/feterm-deps"
+          # dylibbundler alone from Homebrew: a plain bottle with no dependencies.
+          brew install dylibbundler
+          # /usr/bin/clang, not the toolchain path xcrun -f gives: only the shim adds the SDK.
+          echo "CC=/usr/bin/clang" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$HOME/feterm-deps/lib/pkgconfig" >> "$GITHUB_ENV"
 
       - name: Build
         run: |
@@ -58,6 +86,7 @@ jobs:
         run: make test
 
       - name: Fuzz the parsers (20 s each)
+        if: matrix.fuzz
         # The fuzzers are never shipped; lld links them on runners whose Xcode ld is too old for LLVM's objects.
         run: make fuzz FUZZ_TIME=20 FUZZ_LDFLAGS=-fuse-ld=lld
 
