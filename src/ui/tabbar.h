@@ -21,6 +21,8 @@ enum {
     TE_TB_RESET_NAME,
     TE_TB_SPLIT_RIGHT,
     TE_TB_SPLIT_DOWN,
+    TE_TB_SPLIT_ALL,
+    TE_TB_REVERT_TABS,
     TE_TB_DUPLICATE,
     TE_TB_RECONNECT,
     TE_TB_MOVE_LEFT,
@@ -40,6 +42,8 @@ enum {
     TE_PM_SWAP_PREV,
     TE_PM_SPLIT_RIGHT,
     TE_PM_SPLIT_DOWN,
+    TE_PM_SPLIT_ALL,
+    TE_PM_REVERT_TABS,
     TE_PM_ZOOM,
     TE_PM_RECONNECT,
     TE_PM_CLOSE,
@@ -54,6 +58,8 @@ typedef struct te_tabbar_menu_ctx {
     size_t           ntabs;
     bool             named;          /* the tab has a user-given name */
     size_t           sessions;       /* saved sessions in the tab (they can be reconnected) */
+    bool             can_tile;       /* "Split all tabs" would work (layout_tile_count > 0) */
+    bool             can_untile;     /* "Revert to tabs" would work for this tab */
     const te_keymap *keys;           /* for shortcut hints; may be nullptr */
 } te_tabbar_menu_ctx;
 
@@ -63,6 +69,8 @@ typedef struct te_pane_menu_ctx {
     bool             others;                  /* more than one pane in the tab */
     bool             zoomed;
     bool             session;                 /* a saved session: it can be reconnected */
+    size_t           ntabs;
+    bool             can_tile, can_untile;    /* as in te_tabbar_menu_ctx, for the pane's tab */
     const te_keymap *keys;
 } te_pane_menu_ctx;
 

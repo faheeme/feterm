@@ -60,6 +60,8 @@ static const char *const action_names[TE_ACT_COUNT] = {
     [TE_ACT_MOVE_PANE_RIGHT] = "move_pane_right",
     [TE_ACT_MOVE_PANE_UP] = "move_pane_up",
     [TE_ACT_MOVE_PANE_DOWN] = "move_pane_down",
+    [TE_ACT_SPLIT_ALL_TABS] = "split_all_tabs",
+    [TE_ACT_REVERT_TO_TABS] = "revert_to_tabs",
 };
 
 typedef struct key_name {

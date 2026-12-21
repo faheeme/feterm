@@ -307,16 +307,29 @@ are accepted as names for super and alt).
 
 **Tabs.** Right-clicking a tab only opens its menu; nothing happens until you pick an
 item. The menu has Rename and Reset name; Split right and Split down (the tab's session
-again, like the clone keys); Duplicate tab; Reconnect (for a saved session; Reconnect all when the tab has several);
+again, like the clone keys); Split all tabs and Revert to tabs (see below); Duplicate tab; Reconnect (for a saved session; Reconnect all when the tab has several);
 Move left / right; and Close tab, Close other tabs and Close tabs to the right (the last
 two ask first). A renamed tab keeps its name until you reset it or clear the name.
 `rename_tab`, `move_tab_left` and `move_tab_right` can be bound in `[keys]`.
+
+**Split all tabs** (tab or pane menu, with more than one tab open) puts every tab into one
+tab as a grid of panes, in tab order, row by row from the top left: two tabs sit side by
+side, four make a 2×2 grid (1 top left, 2 top right, 3 bottom left, 4 bottom right). With
+other counts FeTerm picks the number of rows that gives each pane the most room for an
+80×24 terminal in the current window, and spreads the panes evenly over the rows, the top
+rows taking one more when they don't divide (3 → 2 + 1, 5 → 3 + 2, 7 → 3 + 2 + 2 in a
+typical window; a tall window gets more rows). A tab that was already split keeps its
+splits inside its cell. One tab holds at most 16 panes, so the item is greyed out beyond
+that. **Revert to tabs** turns each cell back into its own tab with its name and splits, the
+focused pane's tab active; panes you split off inside a cell go back with it. In a tab you
+split by hand, Revert to tabs gives every pane its own tab. Both can be bound in `[keys]` as
+`split_all_tabs` and `revert_to_tabs` (no default keys).
 
 **Rearranging panes.** Panes trade places rather than reshaping the splits: moving a pane
 swaps it with its neighbour on that side, and both take over each other's size. Do it with
 the keys above, by holding Ctrl+Shift+Alt (Cmd+Option on a Mac) and dragging one pane onto
 another (Esc cancels), or from the pane menu. Right-clicking a pane opens that menu: Move
-left / right / up / down, Swap with next / previous pane, Split right / down, Zoom pane,
+left / right / up / down, Swap with next / previous pane, Split right / down, Split all tabs, Revert to tabs, Zoom pane,
 Reconnect (a saved session) and Close pane. It never acts by itself. The actions are `move_pane_left`, `move_pane_right`,
 `move_pane_up`, `move_pane_down`, `swap_next_pane` and `swap_prev_pane` in `[keys]`.
 
@@ -409,8 +422,9 @@ felogin = true
 ; felogin_file = ~/creds/feloginrc   ; default: .feloginrc beside config.ini
 ```
 
-Then right-click an SSH or Telnet session and choose **Connect with FeLogin**. Plain
-Connect never uses the file.
+Then right-click an SSH or Telnet session and choose **Connect with FeLogin** (or
+**Connect with FeLogin in split right** / **in split down** to open it next to the focused
+pane). Plain Connect never uses the file.
 
 The credentials go in `.feloginrc` in the same folder as `config.ini`
 (`~/.config/feterm/.feloginrc`, or `%APPDATA%\FeTerm\.feloginrc` on Windows). It uses a

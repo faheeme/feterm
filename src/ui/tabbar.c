@@ -35,6 +35,12 @@ size_t tabbar_menu_items(const te_tabbar_menu_ctx *ctx, te_menu_item *out, size_
     out[n] = hinted(TE_TB_SPLIT_RIGHT, "Split right", k, TE_ACT_CLONE_SPLIT_RIGHT, true);
     out[n++].separator_before = true;
     out[n++] = hinted(TE_TB_SPLIT_DOWN, "Split down", k, TE_ACT_CLONE_SPLIT_DOWN, true);
+    if (ctx->ntabs > 1) {
+        out[n++] = hinted(TE_TB_SPLIT_ALL, "Split all tabs", k, TE_ACT_SPLIT_ALL_TABS, ctx->can_tile);
+    }
+    if (ctx->can_untile) {
+        out[n++] = hinted(TE_TB_REVERT_TABS, "Revert to tabs", k, TE_ACT_REVERT_TO_TABS, true);
+    }
 
     out[n] = hinted(TE_TB_DUPLICATE, "Duplicate tab", k, TE_ACT_CLONE_TAB, true);
     out[n++].separator_before = true;
@@ -74,6 +80,12 @@ size_t tabbar_pane_menu_items(const te_pane_menu_ctx *ctx, te_menu_item *out, si
     out[n] = hinted(TE_PM_SPLIT_RIGHT, "Split right", k, TE_ACT_CLONE_SPLIT_RIGHT, true);
     out[n++].separator_before = true;
     out[n++] = hinted(TE_PM_SPLIT_DOWN, "Split down", k, TE_ACT_CLONE_SPLIT_DOWN, true);
+    if (ctx->ntabs > 1) {
+        out[n++] = hinted(TE_PM_SPLIT_ALL, "Split all tabs", k, TE_ACT_SPLIT_ALL_TABS, ctx->can_tile);
+    }
+    if (ctx->can_untile) {
+        out[n++] = hinted(TE_PM_REVERT_TABS, "Revert to tabs", k, TE_ACT_REVERT_TO_TABS, true);
+    }
     out[n++] = hinted(TE_PM_ZOOM, ctx->zoomed ? "Unzoom pane" : "Zoom pane", k, TE_ACT_TOGGLE_ZOOM, ctx->others);
     if (ctx->session) {
         out[n++] = menu_item(TE_PM_RECONNECT, "Reconnect", "", true);

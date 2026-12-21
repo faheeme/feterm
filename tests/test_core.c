@@ -1552,6 +1552,87 @@ static void test_layout(void)
     layout_destroy(&l);
 }
 
+/* Split all tabs into one grid, and back. */
+static void test_layout_tile(void)
+{
+    char d[20];
+    struct te_pane *p[20];
+    for (int i = 0; i < 20; i++) p[i] = (struct te_pane *)(void *)&d[i];
+    int r[4][4];
+
+    /* The grid shape: 2 side by side, 4 as 2x2, more rows in a tall area. */
+    CHECK(layout_grid_rows(1, 130, 33) == 1);
+    CHECK(layout_grid_rows(2, 130, 33) == 1);
+    CHECK(layout_grid_rows(2, 80, 60) == 2);
+    CHECK(layout_grid_rows(3, 130, 33) == 2);
+    CHECK(layout_grid_rows(4, 130, 33) == 2 && layout_grid_rows(4, 240, 60) == 2);
+    CHECK(layout_grid_rows(6, 240, 60) == 2 && layout_grid_rows(8, 240, 60) == 3);
+    CHECK(layout_grid_rows(5, 0, 0) == 1);
+
+    te_layout l;
+    layout_init(&l, 2);
+    CHECK(layout_add_tab(&l, p[0]) == TE_OK);
+    CHECK(layout_tile_count(&l) == 0);                                     /* one tab: nothing to do */
+    CHECK(layout_tile_tabs(&l, 1) == TE_ERR_INVAL);
+    CHECK(layout_untile_count(&l, 0) == 1 && layout_untile_tab(&l, 0) == TE_ERR_INVAL);
+    for (int i = 1; i < 4; i++) CHECK(layout_add_tab(&l, p[i]) == TE_OK);
+    (void)str_copy(l.tabs[1].name, sizeof l.tabs[1].name, "core");
+    layout_select_tab(&l, 2);                                              /* p2 has the focus */
+    CHECK(layout_tile_count(&l) == 4);
+    CHECK(layout_tile_tabs(&l, 2) == TE_OK);
+    CHECK(l.ntabs == 1 && l.tabs[0].npanes == 4 && layout_focus(&l) == p[2] && l.tabs[0].name[0] == '\0');
+    layout_compute(&l, 0, 0, 1002, 802);
+    for (int i = 0; i < 4; i++) CHECK(layout_pane_rect(&l, p[i], r[i]));
+    CHECK(r[0][0] == 0 && r[0][1] == 0 && r[1][0] > 0 && r[1][1] == 0);    /* top left, top right */
+    CHECK(r[2][0] == 0 && r[2][1] > 0 && r[3][0] == r[1][0] && r[3][1] == r[2][1]);
+    CHECK(r[0][2] == r[1][2] && r[0][3] == r[2][3]);                        /* equal shares */
+    CHECK(layout_tile_count(&l) == 0);
+
+    /* Splitting inside a cell keeps the new pane in that cell; then back to tabs. */
+    layout_set_focus(&l, p[1]);
+    CHECK(layout_split(&l, p[4], false) == TE_OK);
+    CHECK(layout_untile_count(&l, 0) == 4);
+    layout_set_focus(&l, p[3]);
+    CHECK(layout_untile_tab(&l, 0) == TE_OK);
+    CHECK(l.ntabs == 4 && l.active == 3 && layout_focus(&l) == p[3]);
+    CHECK(strcmp(l.tabs[1].name, "core") == 0 && l.tabs[0].name[0] == '\0');
+    CHECK(l.tabs[1].npanes == 2 && l.tabs[0].npanes == 1);
+    CHECK(layout_tab_of(&l, p[4]) == 1 && layout_tab_of(&l, p[2]) == 2);
+
+    /* Tile again: the split tab comes in as one cell (3 tabs -> 2 + 1 rows). */
+    CHECK(layout_remove(&l, p[3]) == false);
+    CHECK(layout_tile_count(&l) == 3);
+    CHECK(layout_tile_tabs(&l, layout_grid_rows(3, 130, 33)) == TE_OK);
+    CHECK(l.ntabs == 1 && l.tabs[0].npanes == 4);
+    layout_compute(&l, 0, 0, 1002, 802);
+    for (int i = 0; i < 3; i++) CHECK(layout_pane_rect(&l, p[i], r[i]));
+    CHECK(r[2][0] == 0 && r[2][2] == 1002 && r[2][1] > 0);                  /* the third fills the bottom row */
+
+    /* Closing a pane of a two-pane cell keeps the cell (and its name). */
+    CHECK(layout_remove(&l, p[1]) == false);
+    CHECK(layout_untile_count(&l, 0) == 3);
+    /* A tab opened later joins the grid as a new cell. */
+    CHECK(layout_add_tab(&l, p[5]) == TE_OK);
+    CHECK(layout_tile_count(&l) == 4 && layout_tile_tabs(&l, 2) == TE_OK);
+    CHECK(l.ntabs == 1 && layout_untile_count(&l, 0) == 4);
+    CHECK(layout_untile_tab(&l, 0) == TE_OK && l.ntabs == 4);
+    CHECK(strcmp(l.tabs[1].name, "core") == 0 && layout_tab_of(&l, p[4]) == 1 && layout_tab_of(&l, p[5]) == 3);
+
+    /* A tab split by hand: every pane gets its own tab. Tabs after it move along. */
+    layout_select_tab(&l, 0);
+    CHECK(layout_split(&l, p[6], true) == TE_OK && layout_split(&l, p[7], false) == TE_OK);
+    CHECK(layout_untile_count(&l, 0) == 3 && layout_untile_tab(&l, 0) == TE_OK);
+    CHECK(l.ntabs == 6 && layout_tab_of(&l, p[0]) == 0 && layout_tab_of(&l, p[6]) == 1 && layout_tab_of(&l, p[7]) == 2);
+    CHECK(layout_tab_of(&l, p[5]) == 5 && layout_focus(&l) == p[7]);
+
+    /* More than TE_MAX_PANES_PER_TAB panes in all: refused, nothing changes. */
+    layout_select_tab(&l, 5);
+    for (int i = 8; i < 19; i++) CHECK(layout_split(&l, p[i], true) == TE_OK);
+    CHECK(layout_count_panes(&l) == 17 && layout_tile_count(&l) == 0);
+    CHECK(layout_tile_tabs(&l, 2) == TE_ERR_INVAL && l.ntabs == 6);
+    layout_destroy(&l);
+}
+
 /* layout_split_rect predicts exactly what the next split + compute gives the new pane,
  * so a new pane's program starts at its final size (odd sizes, dragged ratios, zoom). */
 static void test_layout_split_rect(void)
@@ -1795,6 +1876,7 @@ static void test_tab_menu(void)
     CHECK(!it[menu_find(it, n, TE_TB_CLOSE_OTHERS)].enabled && !it[menu_find(it, n, TE_TB_CLOSE_RIGHT)].enabled);
     CHECK(it[menu_find(it, n, TE_TB_CLOSE)].enabled && it[menu_find(it, n, TE_TB_CLOSE)].danger);
     CHECK(it[menu_find(it, n, TE_TB_SPLIT_RIGHT)].hint[0] != '\0');        /* shows the clone-split key */
+    CHECK(menu_find(it, n, TE_TB_SPLIT_ALL) < 0 && menu_find(it, n, TE_TB_REVERT_TABS) < 0);
 
     ctx = (te_tabbar_menu_ctx){ .tab = 1, .ntabs = 3, .named = true, .sessions = 1, .keys = nullptr };
     n = tabbar_menu_items(&ctx, it, TE_ARRAY_LEN(it));
@@ -1806,6 +1888,11 @@ static void test_tab_menu(void)
     CHECK(it[menu_find(it, n, TE_TB_MOVE_LEFT)].enabled && it[menu_find(it, n, TE_TB_MOVE_RIGHT)].enabled);
     CHECK(it[menu_find(it, n, TE_TB_CLOSE_OTHERS)].enabled && it[menu_find(it, n, TE_TB_CLOSE_RIGHT)].enabled);
     CHECK(it[menu_find(it, n, TE_TB_SPLIT_RIGHT)].hint[0] == '\0');        /* no keymap: no hints */
+    CHECK(!it[menu_find(it, n, TE_TB_SPLIT_ALL)].enabled && menu_find(it, n, TE_TB_REVERT_TABS) < 0);
+    ctx.can_tile = true;
+    ctx.can_untile = true;
+    n = tabbar_menu_items(&ctx, it, TE_ARRAY_LEN(it));
+    CHECK(it[menu_find(it, n, TE_TB_SPLIT_ALL)].enabled && it[menu_find(it, n, TE_TB_REVERT_TABS)].enabled);
     ctx.tab = 2;
     n = tabbar_menu_items(&ctx, it, TE_ARRAY_LEN(it));
     CHECK(!it[menu_find(it, n, TE_TB_MOVE_RIGHT)].enabled && !it[menu_find(it, n, TE_TB_CLOSE_RIGHT)].enabled);
@@ -1827,6 +1914,7 @@ static void test_pane_menu(void)
     CHECK(it[menu_find(it, n, TE_PM_SPLIT_RIGHT)].enabled && it[menu_find(it, n, TE_PM_CLOSE)].danger);
     CHECK(it[menu_find(it, n, TE_PM_MOVE_LEFT)].hint[0] != '\0');         /* shows the move key */
     CHECK(menu_find(it, n, TE_PM_RECONNECT) < 0);                          /* a plain shell */
+    CHECK(menu_find(it, n, TE_PM_SPLIT_ALL) < 0 && menu_find(it, n, TE_PM_REVERT_TABS) < 0);
 
     ctx = (te_pane_menu_ctx){ .right = true, .up = true, .others = true, .zoomed = true, .session = true };
     n = tabbar_pane_menu_items(&ctx, it, TE_ARRAY_LEN(it));
@@ -1837,6 +1925,12 @@ static void test_pane_menu(void)
     CHECK(strcmp(it[menu_find(it, n, TE_PM_ZOOM)].label, "Unzoom pane") == 0);
     CHECK(it[menu_find(it, n, TE_PM_MOVE_RIGHT)].hint[0] == '\0');        /* no keymap: no hints */
     CHECK(tabbar_pane_menu_items(&ctx, it, 4) == 0);
+    ctx = (te_pane_menu_ctx){ .others = true, .ntabs = 1, .can_untile = true };
+    n = tabbar_pane_menu_items(&ctx, it, TE_ARRAY_LEN(it));
+    CHECK(menu_find(it, n, TE_PM_SPLIT_ALL) < 0 && it[menu_find(it, n, TE_PM_REVERT_TABS)].enabled);
+    ctx = (te_pane_menu_ctx){ .ntabs = 3, .can_tile = true };
+    n = tabbar_pane_menu_items(&ctx, it, TE_ARRAY_LEN(it));
+    CHECK(it[menu_find(it, n, TE_PM_SPLIT_ALL)].enabled && menu_find(it, n, TE_PM_REVERT_TABS) < 0);
 }
 
 static void test_tab_rename(void)
@@ -2082,6 +2176,7 @@ int main(void)
     test_kitty_keyboard();
     test_notifications();
     test_layout();
+    test_layout_tile();
     test_layout_split_rect();
     test_layout_swap();
     test_col_offset();
