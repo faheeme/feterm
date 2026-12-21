@@ -72,7 +72,8 @@ jobs:
           packaging/macos/build-deps.sh "$HOME/feterm-deps"
           # dylibbundler alone from Homebrew: a plain bottle with no dependencies.
           brew install dylibbundler
-          echo "CC=$(xcrun -f clang)" >> "$GITHUB_ENV"
+          # /usr/bin/clang, not the toolchain path xcrun -f gives: only the shim adds the SDK.
+          echo "CC=/usr/bin/clang" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH=$HOME/feterm-deps/lib/pkgconfig" >> "$GITHUB_ENV"
 
       - name: Build
