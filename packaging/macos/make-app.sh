@@ -62,12 +62,14 @@ if ((unbundled)); then
     exit 0
 fi
 
-# Copy and relink the Homebrew dylibs (-of: overwrite, -b: bundle, -cd: create dir).
+# Copy and relink the non-system dylibs, from Homebrew or packaging/macos/build-deps.sh
+# (-of: overwrite, -b: bundle, -cd: create dir).
 dylibbundler -of -b -cd -x "$contents/MacOS/$name" -d "$contents/Frameworks" \
              -p "@executable_path/../Frameworks/" >/dev/null
 
-# Nothing may still point into Homebrew.
-if otool -L "$contents/MacOS/$name" "$contents"/Frameworks/*.dylib | grep -E '/(opt/homebrew|usr/local)/' ; then
+# Every library must now come from the bundle or from macOS itself.
+if otool -L "$contents/MacOS/$name" "$contents"/Frameworks/*.dylib | grep -E '^[[:space:]]' |
+        grep -vE '^[[:space:]]+(@executable_path/\.\./Frameworks/|/usr/lib/|/System/Library/)'; then
     die "a library still points outside the bundle"
 fi
 
