@@ -1,5 +1,5 @@
 Name:           feterm
-Version:        0.7.0
+Version:        0.7.1
 Release:        1%{?dist}
 Summary:        Modern terminal emulator with network-device syntax highlighting
 License:        MIT
@@ -46,6 +46,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.gitlab.faheeme.%{n
 %config(noreplace) %{_sysconfdir}/dnf/repos.override.d/50-feterm.repo
 
 %changelog
+* Mon Dec 21 2026 Faheem Essack <faheem.essack@gmail.com> - 0.7.1-1
+- Split all tabs into one grid of panes, and Revert to tabs
+- Connect with FeLogin in split right / split down
+
 * Thu Dec 10 2026 Faheem Essack <faheem.essack@gmail.com> - 0.7.0-1
 - FeLogin: optional automatic SSH/Telnet login and enable from a private
   RANCID-style .feloginrc (off by default)
