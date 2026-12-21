@@ -102,15 +102,15 @@ Windows 10 (version 1809 or newer) and 11, x64. Download from the
 
 The files are not code-signed yet, so SmartScreen may warn the first time: choose
 **More info → Run anyway**. Settings and sessions live in `%APPDATA%\FEterm`.
-Until 0.7.2 the name was spelled FeTerm. The first start of 0.7.2 renames the old
-`%APPDATA%\FeTerm` folder to `FEterm`, and everything in it is kept.
+Until 0.7.2 the name was spelled FEterm. The first start of 0.7.2 renames the old
+`%APPDATA%\FEterm` folder to `FEterm`, and everything in it is kept.
 
-**Updates.** Once a day FEterm looks at gitlab.com for a newer release. When one exists it
+**Updates.** Each time it starts, FEterm looks at gitlab.com for a newer release (a single small request, 15 seconds in). When one exists it
 asks first. **Update now** downloads the installer into `%LOCALAPPDATA%\FEterm\updates`,
 checks it against the release's `SHA256SUMS`, then closes FEterm, installs the update and
 opens FEterm again. Your settings and sessions are kept. It asks before closing connected
 sessions. **Skip this version** stops it offering that release; **Cancel** asks again the
-next day. The portable zip only offers to open the release page. To turn the check off, set
+next time FEterm starts. The portable zip only offers to open the release page. To turn the check off, set
 `[terminal] check_updates = false`. To check at any time, bind the `check_updates` action,
 e.g. `check_updates = ctrl+shift+u` under `[keys]`.
 

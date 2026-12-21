@@ -25,7 +25,6 @@
 #define TE_UPD_SUMS_MAX    (8u * 1024u)
 #define TE_UPD_SETUP_MAX   (128u * 1024u * 1024u)
 #define TE_UPD_VERSION_MAX 24          /* "65535.65535.65535" fits */
-#define TE_UPD_INTERVAL_S  (24 * 3600)
 
 typedef struct te_version {
     uint32_t major, minor, patch;
@@ -61,7 +60,5 @@ typedef struct te_update_state {
 
 void update_state_load(const char *path, te_update_state *st);   /* missing or bad file: zeros */
 [[nodiscard]] te_err update_state_save(const char *path, const te_update_state *st);
-/* A check is due when the last one is older than the interval (or in the future: clock change). */
-bool update_due(const te_update_state *st, int64_t now);
 
 #endif

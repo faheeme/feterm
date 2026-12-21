@@ -304,8 +304,3 @@ te_err update_state_save(const char *path, const te_update_state *st)
     }
     return TE_OK;
 }
-
-bool update_due(const te_update_state *st, int64_t now)
-{
-    return st->last_check <= 0 || now < st->last_check || now - st->last_check >= TE_UPD_INTERVAL_S;
-}
