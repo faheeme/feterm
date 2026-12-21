@@ -156,6 +156,11 @@ bool layout_remove(te_layout *l, struct te_pane *p)
         te_node *sib = parent->a == leaf ? parent->b : parent->a;
         te_node *grand = parent->parent;
         sib->parent = grand;
+        if (parent->cell) {
+            /* The cell lives on in what is left of it. */
+            sib->cell = true;
+            memcpy(sib->cell_name, parent->cell_name, sizeof sib->cell_name);
+        }
         if (grand == nullptr) {
             t->root = sib;
         } else if (grand->a == parent) {
@@ -194,6 +199,203 @@ void layout_set_focus(te_layout *l, struct te_pane *p)
     }
     l->active = (size_t)ti;
     l->tabs[ti].focus = p;
+}
+
+/* ---- Split all tabs / revert to tabs ---- */
+
+static size_t collect(te_node *n, struct te_pane **out, size_t max, size_t k);
+
+static bool has_cell(const te_node *n)
+{
+    return n != nullptr && (n->cell || (n->a != nullptr && (has_cell(n->a) || has_cell(n->b))));
+}
+
+/* The cells under n, left to right: cell roots, and leaves outside any cell. */
+static size_t gather_cells(te_node *n, te_node **out, size_t max, size_t k)
+{
+    if (n == nullptr) {
+        return k;
+    }
+    if (n->cell || n->a == nullptr) {
+        if (k < max) {
+            out[k] = n;
+        }
+        return k + 1;
+    }
+    k = gather_cells(n->a, out, max, k);
+    return gather_cells(n->b, out, max, k);
+}
+
+/* Free the splits above the cells (gather_cells' view), leaving the cells alone. */
+static void free_above_cells(te_node *n)
+{
+    if (n == nullptr || n->cell || n->a == nullptr) {
+        return;
+    }
+    free_above_cells(n->a);
+    free_above_cells(n->b);
+    free(n);
+}
+
+static size_t tab_cells(const te_tab *t)
+{
+    return has_cell(t->root) ? gather_cells(t->root, nullptr, 0, 0) : 1;
+}
+
+size_t layout_tile_count(const te_layout *l)
+{
+    if (l == nullptr || l->ntabs < 2) {
+        return 0;
+    }
+    size_t cells = 0;
+    size_t panes = 0;
+    for (size_t i = 0; i < l->ntabs; i++) {
+        cells += tab_cells(&l->tabs[i]);
+        panes += l->tabs[i].npanes;
+    }
+    return panes <= TE_MAX_PANES_PER_TAB && cells >= 2 ? cells : 0;
+}
+
+size_t layout_grid_rows(size_t n, int cols, int rows)
+{
+    if (n < 2 || cols <= 0 || rows <= 0) {
+        return 1;
+    }
+    size_t best = 1;
+    double best_score = -1.0;
+    for (size_t r = 1; r <= n; r++) {
+        size_t per_row = (n + r - 1) / r;   /* the widest row */
+        double w = (double)cols / (double)per_row / 80.0;
+        double h = (double)rows / (double)r / 24.0;
+        double score = w < h ? w : h;
+        if (score > best_score + 1e-9) {
+            best_score = score;
+            best = r;
+        }
+    }
+    return best;
+}
+
+/* k items in one line (side by side, or stacked), equal shares; pool holds k - 1 nodes. */
+static te_node *chain(te_node **items, size_t k, bool side_by_side, te_node **pool, size_t *used)
+{
+    if (k == 1) {
+        return items[0];
+    }
+    te_node *n = pool[(*used)++];
+    n->side_by_side = side_by_side;
+    n->ratio = 1.0f / (float)k;
+    n->a = items[0];
+    n->b = chain(items + 1, k - 1, side_by_side, pool, used);
+    n->a->parent = n;
+    n->b->parent = n;
+    return n;
+}
+
+te_err layout_tile_tabs(te_layout *l, size_t rows)
+{
+    size_t n = layout_tile_count(l);
+    if (n == 0) {
+        return TE_ERR_INVAL;
+    }
+    /* Splits: n - 1 at most (n - rows inside the rows, rows - 1 between them). */
+    te_node *pool[TE_MAX_PANES_PER_TAB] = { 0 };
+    for (size_t i = 0; i + 1 < n; i++) {
+        pool[i] = te_calloc(1, sizeof *pool[i]);
+        if (pool[i] == nullptr) {
+            for (size_t j = 0; j < i; j++) {
+                free(pool[j]);
+            }
+            return TE_ERR_NOMEM;
+        }
+    }
+    struct te_pane *focus = layout_focus(l);
+    size_t panes = 0;
+    te_node *cells[TE_MAX_PANES_PER_TAB] = { 0 };
+    size_t k = 0;
+    for (size_t i = 0; i < l->ntabs; i++) {
+        te_tab *t = &l->tabs[i];
+        panes += t->npanes;
+        if (!has_cell(t->root)) {
+            t->root->cell = true;   /* a plain tab: the whole of it is one cell */
+            memcpy(t->root->cell_name, t->name, sizeof t->root->cell_name);
+        }
+        k = gather_cells(t->root, cells, TE_ARRAY_LEN(cells), k);
+        free_above_cells(t->root);
+    }
+    for (size_t i = 0; i < k; i++) {
+        cells[i]->parent = nullptr;
+    }
+    rows = TE_CLAMP(rows, (size_t)1, k);
+    te_node *row_nodes[TE_MAX_PANES_PER_TAB] = { 0 };
+    size_t used = 0;
+    size_t at = 0;
+    for (size_t r = 0; r < rows; r++) {
+        size_t cnt = k / rows + (r < k % rows ? 1 : 0);
+        row_nodes[r] = chain(cells + at, cnt, true, pool, &used);
+        at += cnt;
+    }
+    te_node *root = chain(row_nodes, rows, false, pool, &used);
+    for (size_t i = used; i + 1 < n; i++) {
+        free(pool[i]);   /* not needed after all */
+    }
+    root->parent = nullptr;
+    memset(l->tabs, 0, sizeof l->tabs);
+    l->tabs[0].root = root;
+    l->tabs[0].focus = focus != nullptr ? focus : first_leaf(root)->pane;
+    l->tabs[0].npanes = panes;
+    l->ntabs = 1;
+    l->active = 0;
+    return TE_OK;
+}
+
+size_t layout_untile_count(const te_layout *l, size_t idx)
+{
+    if (l == nullptr || idx >= l->ntabs) {
+        return 0;
+    }
+    return gather_cells(l->tabs[idx].root, nullptr, 0, 0);
+}
+
+te_err layout_untile_tab(te_layout *l, size_t idx)
+{
+    size_t n = layout_untile_count(l, idx);
+    if (n < 2) {
+        return TE_ERR_INVAL;
+    }
+    if (l->ntabs - 1 + n > TE_MAX_TABS) {
+        return TE_ERR_RANGE;
+    }
+    te_tab old = l->tabs[idx];
+    te_node *cells[TE_MAX_PANES_PER_TAB] = { 0 };
+    (void)gather_cells(old.root, cells, TE_ARRAY_LEN(cells), 0);
+    free_above_cells(old.root);
+    memmove(&l->tabs[idx + n], &l->tabs[idx + 1], (l->ntabs - idx - 1) * sizeof l->tabs[0]);
+    size_t focus_at = 0;
+    for (size_t i = 0; i < n; i++) {
+        te_node *c = cells[i];
+        te_tab *t = &l->tabs[idx + i];
+        memset(t, 0, sizeof *t);
+        memcpy(t->name, c->cell_name, sizeof t->name);
+        c->parent = nullptr;
+        c->cell = false;
+        memset(c->cell_name, 0, sizeof c->cell_name);
+        t->root = c;
+        t->npanes = collect(c, nullptr, 0, 0);
+        if (old.focus != nullptr && find_leaf(c, old.focus) != nullptr) {
+            t->focus = old.focus;
+            focus_at = i;
+        } else {
+            t->focus = first_leaf(c)->pane;
+        }
+    }
+    l->ntabs += n - 1;
+    if (l->active == idx) {
+        l->active = idx + focus_at;
+    } else if (l->active > idx) {
+        l->active += n - 1;
+    }
+    return TE_OK;
 }
 
 void layout_move_tab(te_layout *l, size_t from, size_t to)

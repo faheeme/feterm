@@ -25,6 +25,10 @@ struct te_node {
     bool            side_by_side; /* split: a | b (else a above b) */
     float           ratio;        /* share of the split given to a */
     int             x, y, w, h;
+    /* Root of a former tab inside a tab made by layout_tile_tabs: layout_untile_tab
+     * turns it back into a tab with this name. */
+    bool            cell;
+    char            cell_name[TE_TAB_NAME_MAX + 1];
 };
 
 typedef struct te_tab {
@@ -59,6 +63,24 @@ struct te_pane *layout_focus(const te_layout *l);
 void layout_set_focus(te_layout *l, struct te_pane *p);
 void layout_select_tab(te_layout *l, size_t idx);
 void layout_cycle_tab(te_layout *l, int dir);
+/*
+ * Split all tabs: every tab becomes one cell of a grid in a single tab, in tab order,
+ * row by row from the top left (a tab that was already split keeps its splits inside its
+ * cell). rows comes from layout_grid_rows. The focused pane stays focused.
+ * layout_tile_count says how many cells it would make: 0 when it cannot (one tab only,
+ * or more than TE_MAX_PANES_PER_TAB panes in all).
+ */
+size_t layout_tile_count(const te_layout *l);
+[[nodiscard]] te_err layout_tile_tabs(te_layout *l, size_t rows);
+/* Rows for a grid of n cells over an area cols x rows character cells big: the count
+ * that gives each cell the most room measured against an 80x24 terminal (fewer rows on
+ * a tie). Rows hold n / rows cells each, the top ones one more when it does not divide. */
+size_t layout_grid_rows(size_t n, int cols, int rows);
+/* Revert to tabs: the cells of tab idx become tabs again where it stood, with their
+ * names and splits back; in a tab split by hand, every pane gets a tab of its own.
+ * layout_untile_count says how many tabs that makes (below 2: nothing to do). */
+size_t layout_untile_count(const te_layout *l, size_t idx);
+[[nodiscard]] te_err layout_untile_tab(te_layout *l, size_t idx);
 /* Move tab from to position to (both < ntabs); the active tab stays active. */
 void layout_move_tab(te_layout *l, size_t from, size_t to);
 void layout_cycle_focus(te_layout *l, int dir);

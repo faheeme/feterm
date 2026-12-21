@@ -16,7 +16,7 @@
 
 /* Menu items */
 enum {
-    M_CONNECT = 1, M_CONNECT_SPLIT, M_CONNECT_SPLIT_DOWN, M_CONNECT_FELOGIN, M_EDIT, M_DUPLICATE, M_RENAME, M_DELETE, M_COPY_HOST,
+    M_CONNECT = 1, M_CONNECT_SPLIT, M_CONNECT_SPLIT_DOWN, M_CONNECT_FELOGIN, M_CONNECT_FELOGIN_SPLIT, M_CONNECT_FELOGIN_SPLIT_DOWN, M_EDIT, M_DUPLICATE, M_RENAME, M_DELETE, M_COPY_HOST,
     M_NEW_SESSION, M_NEW_FOLDER, M_FOLDER_SETTINGS, M_RENAME_FOLDER, M_DELETE_FOLDER,
     M_QUICK, M_EXPAND_ALL, M_COLLAPSE_ALL, M_RELOAD,
 };
@@ -800,7 +800,7 @@ static void connect_node(te_sidebar *sb, int idx, te_sb_open where)
     sb->host.connect(sb->host.user, n->sess, &eff, where);
 }
 
-static void connect_node_login(te_sidebar *sb, int idx)
+static void connect_node_login(te_sidebar *sb, int idx, te_sb_open where)
 {
     const te_store_node *n = node(sb, idx);
     if (!sb->felogin || n == nullptr || n->folder || n->sess == nullptr || sb->host.connect_login == nullptr ||
@@ -816,7 +816,7 @@ static void connect_node_login(te_sidebar *sb, int idx)
     }
     te_session_eff eff = { 0 };
     store_effective(&sb->store, n->sess, &eff);
-    sb->host.connect_login(sb->host.user, n->sess, &eff);
+    sb->host.connect_login(sb->host.user, n->sess, &eff, where);
 }
 
 void sidebar_set_felogin(te_sidebar *sb, bool on)
@@ -850,7 +850,9 @@ static void run_menu(te_sidebar *sb, int id)
     case M_CONNECT:            connect_node(sb, sb->menu_node, TE_SB_OPEN_TAB); break;
     case M_CONNECT_SPLIT:      connect_node(sb, sb->menu_node, TE_SB_OPEN_SPLIT_RIGHT); break;
     case M_CONNECT_SPLIT_DOWN: connect_node(sb, sb->menu_node, TE_SB_OPEN_SPLIT_DOWN); break;
-    case M_CONNECT_FELOGIN:    connect_node_login(sb, sb->menu_node); break;
+    case M_CONNECT_FELOGIN:    connect_node_login(sb, sb->menu_node, TE_SB_OPEN_TAB); break;
+    case M_CONNECT_FELOGIN_SPLIT:      connect_node_login(sb, sb->menu_node, TE_SB_OPEN_SPLIT_RIGHT); break;
+    case M_CONNECT_FELOGIN_SPLIT_DOWN: connect_node_login(sb, sb->menu_node, TE_SB_OPEN_SPLIT_DOWN); break;
     case M_EDIT:
         if (n != nullptr && n->sess != nullptr) {
             open_session_form(sb, F_SESSION_EDIT, n->sess, "Edit session");
@@ -1263,6 +1265,8 @@ static void open_menu(te_sidebar *sb, int idx, float x, float y, const te_painte
         if (sb->felogin && sb->host.connect_login != nullptr && nd->sess != nullptr &&
             (nd->sess->type == TE_SESS_SSH || nd->sess->type == TE_SESS_TELNET)) {
             items[n++] = menu_item(M_CONNECT_FELOGIN, "Connect with FeLogin", "", true);
+            items[n++] = menu_item(M_CONNECT_FELOGIN_SPLIT, "Connect with FeLogin in split right", "", true);
+            items[n++] = menu_item(M_CONNECT_FELOGIN_SPLIT_DOWN, "Connect with FeLogin in split down", "", true);
         }
         items[n] = menu_item(M_EDIT, "Edit...", "", rw);
         items[n++].separator_before = true;

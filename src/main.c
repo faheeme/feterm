@@ -1080,16 +1080,19 @@ static void open_session(app *a, const te_session *s, const te_session_eff *eff,
     update_window_title(a);
 }
 
-static void host_sb_connect(void *user, const te_session *s, const te_session_eff *eff, te_sb_open where)
+static open_where sb_where(te_sb_open where)
 {
-    open_session(user, s, eff, where == TE_SB_OPEN_SPLIT_RIGHT ? OPEN_SPLIT_RIGHT
-                             : where == TE_SB_OPEN_SPLIT_DOWN  ? OPEN_SPLIT_DOWN
-                                                               : OPEN_TAB, false);
+    return where == TE_SB_OPEN_SPLIT_RIGHT ? OPEN_SPLIT_RIGHT : where == TE_SB_OPEN_SPLIT_DOWN ? OPEN_SPLIT_DOWN : OPEN_TAB;
 }
 
-static void host_sb_connect_login(void *user, const te_session *s, const te_session_eff *eff)
+static void host_sb_connect(void *user, const te_session *s, const te_session_eff *eff, te_sb_open where)
 {
-    open_session(user, s, eff, OPEN_TAB, true);
+    open_session(user, s, eff, sb_where(where), false);
+}
+
+static void host_sb_connect_login(void *user, const te_session *s, const te_session_eff *eff, te_sb_open where)
+{
+    open_session(user, s, eff, sb_where(where), true);
 }
 
 /*
@@ -1897,6 +1900,9 @@ static void tab_ui_key(app *a, const te_event *ev, uint32_t kmods);
 static void tab_ui_text(app *a, const char *utf8);
 static void check_updates_now(app *a);
 
+static void split_all_tabs(app *a);
+static void revert_to_tabs(app *a, size_t idx);
+
 static void do_action(app *a, te_action act)
 {
     te_pane *p = focus_pane(a);
@@ -1952,6 +1958,8 @@ static void do_action(app *a, te_action act)
     case TE_ACT_MOVE_PANE_RIGHT:  swap_with(a, p, layout_neighbor(&a->layout, p, 1, 0)); break;
     case TE_ACT_MOVE_PANE_UP:     swap_with(a, p, layout_neighbor(&a->layout, p, 0, -1)); break;
     case TE_ACT_MOVE_PANE_DOWN:   swap_with(a, p, layout_neighbor(&a->layout, p, 0, 1)); break;
+    case TE_ACT_SPLIT_ALL_TABS:   split_all_tabs(a); break;
+    case TE_ACT_REVERT_TO_TABS:   revert_to_tabs(a, a->layout.active); break;
     case TE_ACT_MOVE_TAB_RIGHT:
         if (a->layout.active + 1 < a->layout.ntabs) tab_move(a, a->layout.active, a->layout.active + 1);
         break;
@@ -2450,6 +2458,49 @@ static void tab_move(app *a, size_t from, size_t to)
     a->need_render = true;
 }
 
+/* Split all tabs: every tab becomes a pane of one grid (see layout_tile_tabs). */
+static void split_all_tabs(app *a)
+{
+    tab_rename_commit(a);
+    size_t n = layout_tile_count(&a->layout);
+    if (n == 0) {
+        char msg[80] = { 0 };
+        (void)str_fmt(msg, sizeof msg, "Too many panes for one tab (%d at most)", TE_MAX_PANES_PER_TAB);
+        show_toast(a, a->layout.ntabs < 2 ? "There is only one tab" : msg);
+        return;
+    }
+    int ax = 0;
+    int aw = 0;
+    term_area(a, &ax, &aw);
+    int bar = tab_bar_height_for(a, 1);   /* the bar a single tab gets */
+    uint16_t cols = 0;
+    uint16_t rows = 0;
+    grid_for_rect(a, a->font, aw, a->height - bar, &cols, &rows);
+    if (layout_tile_tabs(&a->layout, layout_grid_rows(n, cols, rows)) != TE_OK) {
+        show_toast(a, "Out of memory");
+        return;
+    }
+    relayout(a);
+    update_window_title(a);
+}
+
+/* Revert to tabs: the panes of tab idx go back to tabs of their own (see layout_untile_tab). */
+static void revert_to_tabs(app *a, size_t idx)
+{
+    tab_rename_commit(a);
+    te_err rc = layout_untile_tab(&a->layout, idx);
+    if (rc == TE_ERR_RANGE) {
+        show_toast(a, "Too many tabs");
+        return;
+    }
+    if (rc != TE_OK) {
+        show_toast(a, "This tab has no splits");
+        return;
+    }
+    relayout(a);
+    update_window_title(a);
+}
+
 static void open_tab_menu(app *a, size_t idx, float x, float y)
 {
     if (idx >= a->layout.ntabs) {
@@ -2461,6 +2512,8 @@ static void open_tab_menu(app *a, size_t idx, float x, float y)
         .ntabs = a->layout.ntabs,
         .named = a->layout.tabs[idx].name[0] != '\0',
         .sessions = tab_sessions(a, idx),
+        .can_tile = layout_tile_count(&a->layout) > 0,
+        .can_untile = layout_untile_count(&a->layout, idx) >= 2,
         .keys = &a->cfg.keys,
     };
     te_menu_item items[TE_MENU_MAX_ITEMS] = { 0 };
@@ -2776,6 +2829,9 @@ static void open_pane_menu(app *a, te_pane *p, float x, float y)
         .others = t != nullptr && t->npanes > 1,
         .zoomed = t != nullptr && t->zoomed,
         .session = p->sess != nullptr,
+        .ntabs = a->layout.ntabs,
+        .can_tile = layout_tile_count(&a->layout) > 0,
+        .can_untile = layout_untile_count(&a->layout, a->layout.active) >= 2,
         .keys = &a->cfg.keys,
     };
     te_menu_item items[TE_MENU_MAX_ITEMS] = { 0 };
@@ -2804,6 +2860,8 @@ static void run_pane_menu(app *a, int id)
     case TE_PM_SWAP_PREV:   swap_with(a, p, layout_swap_target(&a->layout, p, -1)); break;
     case TE_PM_SPLIT_RIGHT: clone_pane(a, OPEN_SPLIT_RIGHT); break;
     case TE_PM_SPLIT_DOWN:  clone_pane(a, OPEN_SPLIT_DOWN); break;
+    case TE_PM_SPLIT_ALL:   split_all_tabs(a); break;
+    case TE_PM_REVERT_TABS: revert_to_tabs(a, a->layout.active); break;
     case TE_PM_ZOOM:        layout_toggle_zoom(&a->layout); relayout(a); break;
     case TE_PM_RECONNECT:   reconnect_pane(a, p); break;
     case TE_PM_CLOSE:       close_pane(a, p); break;
@@ -2831,6 +2889,8 @@ static void run_tab_menu(app *a, int id)
         layout_select_tab(&a->layout, idx);
         clone_pane(a, id == TE_TB_SPLIT_RIGHT ? OPEN_SPLIT_RIGHT : OPEN_SPLIT_DOWN);
         break;
+    case TE_TB_SPLIT_ALL:   split_all_tabs(a); break;
+    case TE_TB_REVERT_TABS: revert_to_tabs(a, idx); break;
     case TE_TB_DUPLICATE:
         layout_select_tab(&a->layout, idx);
         clone_pane(a, OPEN_TAB);

@@ -64,6 +64,8 @@ typedef enum te_action {
     TE_ACT_MOVE_PANE_RIGHT,
     TE_ACT_MOVE_PANE_UP,
     TE_ACT_MOVE_PANE_DOWN,
+    TE_ACT_SPLIT_ALL_TABS,          /* every tab into one grid of panes (no default key) */
+    TE_ACT_REVERT_TO_TABS,          /* ...and back (no default key) */
     TE_ACT_COUNT,
 } te_action;
 
