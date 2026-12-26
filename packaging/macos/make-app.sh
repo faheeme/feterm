@@ -7,7 +7,7 @@
 #  Called by `make app` from the top of the source tree. The bundle gets the
 #  binary, every non-system dylib it loads (copied into Contents/Frameworks
 #  and relinked there by dylibbundler, so Homebrew is not needed at run
-#  time), an icon built from data/icons, FeTerm's data and a fontconfig
+#  time), an icon built from data/icons, FEterm's data and a fontconfig
 #  configuration. Finally the whole bundle gets an ad-hoc signature: arm64
 #  code must be signed to run at all, and relinking broke the linker's own.
 #

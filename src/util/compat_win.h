@@ -111,7 +111,7 @@ static inline ssize_t te_w_write(int fd, const void *buf, size_t n)
 }
 
 /* Windows guards files with ACLs; the runtime fakes Unix bits as writable by everyone.
- * Report owner bits only, so FeTerm's "world-writable config" checks stay meaningful. */
+ * Report owner bits only, so FEterm's "world-writable config" checks stay meaningful. */
 static inline int te_w_fstat(int fd, struct stat *st)
 {
     int r = fstat(fd, st);

@@ -1,5 +1,5 @@
 /*
- * feterm-helper.exe: the Telnet and serial clients on Windows. FeTerm runs
+ * feterm-helper.exe: the Telnet and serial clients on Windows. FEterm runs
  * them inside a pane's pseudo console. This is a separate console program
  * because Windows never attaches a GUI program (feterm.exe) to a console.
  */

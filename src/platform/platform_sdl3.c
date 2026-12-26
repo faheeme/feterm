@@ -800,7 +800,7 @@ void plat_primary_set(te_platform *p, const char *utf8)
 char *plat_primary_get(te_platform *p)
 {
 #ifdef _WIN32
-    /* Windows has no primary selection: SDL keeps one that only FeTerm writes
+    /* Windows has no primary selection: SDL keeps one that only FEterm writes
      * (plat_primary_set also copies it to the clipboard), so text copied in
      * another program would never reach middle-click. Paste whichever is newer:
      * if the clipboard changed after the last selection here, it holds what the

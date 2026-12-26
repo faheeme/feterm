@@ -14,7 +14,7 @@ Requires:       hicolor-icon-theme
 Recommends:     openssh-clients xdg-utils libnotify
 
 %description
-FeTerm is a GPU-rendered terminal emulator for Wayland and X11 with tabs,
+FEterm is a GPU-rendered terminal emulator for Wayland and X11 with tabs,
 split panes, themes, inline images, an SSH/Telnet/serial session manager,
 an SFTP file explorer, and PCRE2 syntax highlighting for Cisco, Arista and
 Juniper output.
@@ -27,7 +27,7 @@ Juniper output.
 
 %install
 %make_install PREFIX=%{_prefix}
-# Check FeTerm's COPR repo hourly, so "dnf upgrade" sees new releases without --refresh.
+# Check FEterm's COPR repo hourly, so "dnf upgrade" sees new releases without --refresh.
 install -Dpm 0644 packaging/rpm/50-feterm.repo %{buildroot}%{_sysconfdir}/dnf/repos.override.d/50-feterm.repo
 
 %check

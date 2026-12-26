@@ -1,12 +1,12 @@
 #!/bin/bash
 # ---------------------------------------------------------------------------
-#  Build FeTerm's libraries from source for macOS, without Homebrew:
+#  Build FEterm's libraries from source for macOS, without Homebrew:
 #
 #      packaging/macos/build-deps.sh PREFIX
 #
 #  Used for Intel Macs, which Homebrew no longer builds bottles for: there,
 #  `brew install` compiles LLVM, cmake, Python and the rest from source, far
-#  longer than a CI job may run. This builds just the five libraries FeTerm
+#  longer than a CI job may run. This builds just the five libraries FEterm
 #  links (the same versions Homebrew ships), as shared libraries in PREFIX, with
 #  Apple's clang. `make dmg` then bundles them like the Homebrew ones.
 #

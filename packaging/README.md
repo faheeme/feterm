@@ -21,7 +21,7 @@ a user's build.
 1. Bump `VERSION` in the top-level `Makefile`, commit, then:
    ```sh
    git tag vX.Y.Z && git push origin main --tags
-   glab release create vX.Y.Z --name "FeTerm X.Y.Z" --notes "..."
+   glab release create vX.Y.Z --name "FEterm X.Y.Z" --notes "..."
    ```
 2. **AUR** (in your clone of `ssh://aur@aur.archlinux.org/feterm.git`): set `pkgver=X.Y.Z`
    and `pkgrel=1`, then
@@ -126,21 +126,21 @@ options:
 
 - `--label NAME` builds the working tree as it is, uncommitted changes included, for testing:
   `feterm-X.Y.Z-NAME-windows-x64.zip` and `-setup.exe`, with their own `SHA256SUMS-X.Y.Z-NAME`.
-  It never touches the release files. The installer still upgrades an installed FeTerm (same
+  It never touches the release files. The installer still upgrades an installed FEterm (same
   `AppId`), so test with the zip if you want to keep the installed version.
 - `--sums` only rewrites `SHA256SUMS`, e.g. after downloading the DMGs.
 
 Both hold `feterm.exe`, `feterm-helper.exe` (the Telnet and serial clients, a console
 program), the DLLs they need (found by `windows/stage.sh` from their imports, including
 ANGLE's `libEGL.dll`/`libGLESv2.dll`, which draw through Direct3D 11), fontconfig's
-`etc\fonts` and FeTerm's `data\`. Settings and sessions live in `%APPDATA%\FeTerm`; neither
+`etc\fonts` and FEterm's `data\`. Settings and sessions live in `%APPDATA%\FEterm`; neither
 the installer nor its uninstaller touches them. SSH sessions and the Files tab (SFTP, and
 SCP for servers without it) use the OpenSSH client that ships with Windows
 (`System32\OpenSSH`, else `ssh.exe` on `PATH`); "edit locally" copies go to
-`%LOCALAPPDATA%\FeTerm\edit`.
+`%LOCALAPPDATA%\FEterm\edit`.
 
 The installer (`windows/feterm.iss`, Inno Setup) adds a Start-menu entry and, if ticked, a
-desktop shortcut and "Open FeTerm here" on folders. Never change its `AppId`: Windows and
+desktop shortcut and "Open FEterm here" on folders. Never change its `AppId`: Windows and
 winget recognise installed versions by it.
 
 ### Attaching the files to a release
@@ -163,7 +163,7 @@ packaging/windows/winget.sh https://gitlab.com/.../feterm-X.Y.Z-windows-x64-setu
 ```
 
 It downloads the file, checks it matches `dist/`, and writes the three manifests to
-`dist/winget/manifests/f/FaheemEssack/FeTerm/X.Y.Z/`. Copy that folder to Windows and test
+`dist/winget/manifests/f/FaheemEssack/FEterm/X.Y.Z/`. Copy that folder to Windows and test
 it in an admin PowerShell:
 
 ```powershell
@@ -180,13 +180,13 @@ huge repository small:
 git clone --filter=blob:none --no-checkout --depth 1 https://github.com/microsoft/winget-pkgs.git
 cd winget-pkgs
 git sparse-checkout set --no-cone /.github/PULL_REQUEST_TEMPLATE.md /manifests/f/FaheemEssack/
-git checkout master && git checkout -b FaheemEssack.FeTerm-X.Y.Z
-mkdir -p manifests/f/FaheemEssack/FeTerm/X.Y.Z
-cp <repo>/dist/winget/manifests/f/FaheemEssack/FeTerm/X.Y.Z/*.yaml manifests/f/FaheemEssack/FeTerm/X.Y.Z/
-git add manifests && git commit -m "Update: FaheemEssack.FeTerm to X.Y.Z"
+git checkout master && git checkout -b FaheemEssack.FEterm-X.Y.Z
+mkdir -p manifests/f/FaheemEssack/FEterm/X.Y.Z
+cp <repo>/dist/winget/manifests/f/FaheemEssack/FEterm/X.Y.Z/*.yaml manifests/f/FaheemEssack/FEterm/X.Y.Z/
+git add manifests && git commit -m "Update: FaheemEssack.FEterm to X.Y.Z"
 git -c credential.helper='!gh auth git-credential' push https://github.com/<you>/winget-pkgs.git HEAD
-gh pr create -R microsoft/winget-pkgs --head <you>:FaheemEssack.FeTerm-X.Y.Z \
-    --title "Update: FaheemEssack.FeTerm to X.Y.Z"
+gh pr create -R microsoft/winget-pkgs --head <you>:FaheemEssack.FEterm-X.Y.Z \
+    --title "Update: FaheemEssack.FEterm to X.Y.Z"
 ```
 
 Fill in the pull request template's checklist. (`wingetcreate submit <that folder>` on
@@ -194,7 +194,7 @@ Windows does the same from there.) Microsoft's CLA is signed once, by replying
 `@microsoft-github-policy-service agree` on the first pull request. Bots install the package
 in a clean Windows VM and scan it, then a moderator merges it, usually within a few days.
 The first version was submitted as microsoft/winget-pkgs#462746. The bots that update
-packages automatically only follow GitHub releases, so every FeTerm version needs its own
+packages automatically only follow GitHub releases, so every FEterm version needs its own
 pull request.
 
 ### Unsigned builds
@@ -207,7 +207,7 @@ removes both.
 
 ## Alpine
 
-Alpine packages are not in Alpine's own repositories. FeTerm publishes a signed apk
+Alpine packages are not in Alpine's own repositories. FEterm publishes a signed apk
 repository instead, from the separate project
 [faheeme/feterm-apk](https://gitlab.com/faheeme/feterm-apk) at
 <https://faheeme.gitlab.io/feterm-apk/>. Its README has the complete step-by-step guide

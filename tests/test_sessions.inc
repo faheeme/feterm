@@ -332,7 +332,7 @@ static void test_launch_argv(void)
     te_session_eff eff = { .color = TE_TAG_NONE, .anti_idle = 0 };
     (void)str_copy(eff.user, sizeof eff.user, "admin");
 #ifdef _WIN32
-    te_launch_opts o = { .self_exe = "C:/Program Files/FeTerm/feterm.exe", .control_dir = nullptr, .keepalive = 30 };
+    te_launch_opts o = { .self_exe = "C:/Program Files/FEterm/feterm.exe", .control_dir = nullptr, .keepalive = 30 };
 #else
     te_launch_opts o = { .self_exe = "/usr/bin/feterm", .control_dir = "/run/user/1000/feterm", .keepalive = 30 };
 #endif

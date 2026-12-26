@@ -2,7 +2,7 @@
  * Child processes for file transfer (ssh running the sftp subsystem, scp).
  * The child's stdin and stdout are pipes (the binary protocol); a terminal is
  * where OpenSSH asks its password, passphrase and host-key questions and
- * prints its errors, as text FeTerm can show in a dialog. No shell is ever
+ * prints its errors, as text FEterm can show in a dialog. No shell is ever
  * involved.
  *
  * POSIX: the terminal is a pseudo terminal (controlling terminal and stderr).

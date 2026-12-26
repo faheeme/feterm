@@ -1,6 +1,6 @@
 # Maintainer: Faheem Essack <faheem.essack@gmail.com>
 #
-# Built and signed by packaging/alpine/build-repo.sh for the FeTerm apk
+# Built and signed by packaging/alpine/build-repo.sh for the FEterm apk
 # repository (https://faheeme.gitlab.io/feterm-apk/), not for aports.
 pkgname=feterm
 pkgver=0.7.1
@@ -10,7 +10,7 @@ url="https://faheeme.gitlab.io/feterm-site/"
 arch="x86_64 aarch64"
 license="MIT"
 # SDL3 loads its video backends, EGL and the GL drivers at run time, so they
-# are listed here; the libraries FeTerm links directly come from so: autodeps.
+# are listed here; the libraries FEterm links directly come from so: autodeps.
 depends="
 	font-jetbrains-mono
 	libdecor

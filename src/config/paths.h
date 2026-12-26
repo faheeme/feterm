@@ -10,8 +10,8 @@
 /* $XDG_CONFIG_HOME/APP_NAME, $HOME/.config/APP_NAME, or %APPDATA%\APP_DIR_NAME on Windows. */
 [[nodiscard]] te_err paths_config_dir(char *out, size_t outsz);
 
-/* Windows: bring an existing config/data folder from an older release ("feterm")
- * to the current spelling ("FeTerm"). Call once at startup. A no-op elsewhere. */
+/* Windows: bring an existing config/data folder from an older release ("feterm" or "FeTerm")
+ * to the current spelling ("FEterm"). Call once at startup. A no-op elsewhere. */
 void paths_fix_dir_case(void);
 
 /*

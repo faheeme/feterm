@@ -68,7 +68,7 @@ felogin_file =
 download_dir = ~/Downloads
 ; The Files tab follows the folder of the remote shell. Needs the remote shell to report it
 ; (OSC 7). Add this to ~/.bashrc on the server (and locally, for prompt jumping, see below):
-;   # FeTerm shell integration: prompt marks (OSC 133) + current folder (OSC 7)
+;   # FEterm shell integration: prompt marks (OSC 133) + current folder (OSC 7)
 ;   if [[ $- == *i* ]]; then
 ;       __feterm_cwd() { printf '\e]7;file://%s%s\e\\' "$HOSTNAME" "$PWD"; }
 ;       PROMPT_COMMAND="__feterm_cwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
@@ -89,9 +89,9 @@ term = xterm-256color
 ; Lines, 0..1000000
 scrollback = 10000
 bold_is_bright = false
-; New local shells start with the FeTerm logo, version and author
+; New local shells start with the FEterm logo, version and author
 banner = true
-; Windows: look for a new FeTerm release once a day (at gitlab.com) and offer to
+; Windows: look for a new FEterm release once a day (at gitlab.com) and offer to
 ; install it. Linux and macOS update through their package managers.
 check_updates = true
 ; none | visual | urgent
@@ -195,7 +195,7 @@ toggle_sidebar = ctrl+shift+b
 sidebar_sessions = ctrl+shift+1
 sidebar_files = ctrl+shift+2
 sidebar_snippets = ctrl+shift+3
-; Windows: look for a FeTerm update now (no key by default), e.g. ctrl+shift+u
+; Windows: look for a FEterm update now (no key by default), e.g. ctrl+shift+u
 ; check_updates =
 quick_connect = ctrl+shift+n
 ; Serial and Telnet sessions: send a Break (e.g. to reach ROMMON)

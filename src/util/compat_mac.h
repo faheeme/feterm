@@ -89,7 +89,7 @@ static inline int te_mac_posix_openpt(int flags)
 /*
  * Only called in a freshly forked child, just before exec: close() is
  * async-signal-safe. Descriptors above 65535 would only exist after raising
- * the limit on purpose; everything FeTerm opens is close-on-exec anyway.
+ * the limit on purpose; everything FEterm opens is close-on-exec anyway.
  */
 static inline int te_mac_close_range(unsigned first, unsigned last, int flags)
 {

@@ -1201,7 +1201,7 @@ static void submit_form(te_sidebar *sb)
         rc = store_delete_folder(&sb->store, sb->form_folder);
         after_store_change(sb);
         if (rc != TE_OK) {
-            form_set_error(f, rc == TE_ERR_EXISTS ? "The folder holds files FeTerm did not create; it was left alone."
+            form_set_error(f, rc == TE_ERR_EXISTS ? "The folder holds files FEterm did not create; it was left alone."
                                                   : "Could not delete the folder.");
             return;
         }

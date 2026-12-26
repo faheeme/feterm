@@ -19,7 +19,7 @@
  * close() are async-signal-safe. Kernels before 5.9 have no close_range and
  * answer ENOSYS; then each descriptor is closed in turn. Descriptors above
  * 65535 would only exist after raising the limit on purpose; everything
- * FeTerm opens is close-on-exec anyway.
+ * FEterm opens is close-on-exec anyway.
  */
 static inline int te_musl_close_range(unsigned first, unsigned last, int flags)
 {

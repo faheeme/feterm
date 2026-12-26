@@ -1,5 +1,5 @@
 /*
- * Fuzz targets for FeTerm's untrusted-input parsers. Build with:
+ * Fuzz targets for FEterm's untrusted-input parsers. Build with:
  *
  *     make fuzz                 # one libFuzzer binary per target (needs clang)
  *     make fuzz-standalone      # replay a corpus/crash file with gcc, no libFuzzer

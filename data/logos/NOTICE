@@ -8,7 +8,7 @@ dot is drawn separately). Simple Icons is released under CC0 1.0; icons
 that carry their own licence are listed below.
 
 All logos are trademarks or registered trademarks of their respective
-owners. FeTerm is not affiliated with or endorsed by any of them; a logo is
+owners. FEterm is not affiliated with or endorsed by any of them; a logo is
 shown only to identify the platform a saved session connects to.
 
 Icons with their own licence (attribution):
@@ -30,7 +30,7 @@ linuxmint apple mikrotik nixos nokia openbsd opensuse opnsense
 paloaltonetworks pfsense proxmox raspberrypi redhat rockylinux ubiquiti
 ubuntu vmware
 
-Drawn for FeTerm (no third-party artwork; MIT like the rest of FeTerm):
+Drawn for FEterm (no third-party artwork; MIT like the rest of FEterm):
 the generic terminal, server and network icons, the status dot, and the
 letter badges for Arista ("Ar"), Check Point ("CP"), HPE / Aruba ("HP"),
 VyOS ("Vy") and Windows ("W"). The badge letters are outlines of DejaVu

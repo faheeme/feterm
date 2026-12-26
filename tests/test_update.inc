@@ -22,7 +22,7 @@ static void test_update(void)
     CHECK(strcmp(s, "0.5.9") == 0);
 
     /* The top-level tag_name only. */
-    const char *j1 = "{\"name\":\"FeTerm 0.6.0\",\"tag_name\":\"v0.6.0\",\"description\":\"x\"}";
+    const char *j1 = "{\"name\":\"FEterm 0.6.0\",\"tag_name\":\"v0.6.0\",\"description\":\"x\"}";
     CHECK(update_tag_from_json(j1, strlen(j1), &b) && b.minor == 6 && b.patch == 0);
     const char *j2 = "{ \"description\" : \"\\\"tag_name\\\":\\\"v9.9.9\\\"\", \"assets\": {\"tag_name\": \"v8.8.8\"},"
                      "\n \"tag_name\" : \"v0.6.1\" }";

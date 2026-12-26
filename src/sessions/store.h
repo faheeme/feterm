@@ -77,7 +77,7 @@ bool store_session_exists(const te_store *st, const char *folder, const char *na
 [[nodiscard]] te_err store_move_session(te_store *st, const char *folder, const char *name, const char *to_folder);
 [[nodiscard]] te_err store_create_folder(te_store *st, const char *parent, const char *name);
 [[nodiscard]] te_err store_rename_folder(te_store *st, const char *path, const char *new_name);
-/* Deletes the folder with all its sessions and sub-folders. Refuses if it holds files FeTerm did not create. */
+/* Deletes the folder with all its sessions and sub-folders. Refuses if it holds files FEterm did not create. */
 [[nodiscard]] te_err store_delete_folder(te_store *st, const char *path);
 [[nodiscard]] te_err store_save_folder_defaults(te_store *st, const char *path, const te_folder_defaults *d);
 

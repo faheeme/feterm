@@ -26,7 +26,7 @@
 /*
  * Process-wide security hardening, called once at startup. On Windows it drops
  * the current directory from the DLL and executable search order, so a file
- * planted beside FeTerm's working directory cannot be loaded or run in place of
+ * planted beside FEterm's working directory cannot be loaded or run in place of
  * a system one (DLL/exe planting). A no-op on POSIX.
  */
 void os_harden_process(void);
@@ -72,7 +72,7 @@ void os_mark_from_internet(const char *path);
 
 /*
  * If the directory at path exists under a name that differs only in case (an
- * older "feterm" where path ends in "FeTerm"), rename it to path's exact
+ * older "feterm" or "FeTerm" where path ends in "FEterm"), rename it to path's exact
  * spelling. Windows names ignore case, so this changes only what Explorer
  * shows. Best-effort: on failure (e.g. a file inside is open) the old spelling
  * stays, and every path still resolves to it.

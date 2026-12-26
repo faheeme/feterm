@@ -740,7 +740,7 @@ te_err store_rename_folder(te_store *st, const char *path, const char *new_name)
 
 /*
  * Remove name (a folder inside dirfd) and everything in it. With dry_run,
- * only check that every entry is something FeTerm made: sub-folders,
+ * only check that every entry is something FEterm made: sub-folders,
  * session files, _folder.ini, and leftover temporary files.
  */
 static te_err remove_tree(int dirfd, const char *name, int depth, bool dry_run)
@@ -781,7 +781,7 @@ static te_err remove_tree(int dirfd, const char *name, int depth, bool dry_run)
                 rc = errno_to_err(errno);
             }
         } else {
-            LOG_W("'%s' is not a FeTerm file; folder not deleted", n);
+            LOG_W("'%s' is not a FEterm file; folder not deleted", n);
             rc = TE_ERR_EXISTS;
         }
     }

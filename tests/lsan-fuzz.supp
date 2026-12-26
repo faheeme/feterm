@@ -1,5 +1,5 @@
 # LeakSanitizer suppressions for `make fuzz`. Only libFuzzer's own allocations
-# belong here, matched by frames that never appear above FeTerm code: a rule
+# belong here, matched by frames that never appear above FEterm code: a rule
 # such as "leak:fuzzer::" would also hide real leaks, because every input runs
 # under libFuzzer's driver frames.
 

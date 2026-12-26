@@ -2,7 +2,7 @@
  * Windows only: the console side of feterm-helper.exe, which runs the Telnet
  * and serial clients inside a pane's pseudo console. Keys arrive as UTF-8 VT
  * input, output goes out as UTF-8 VT, resizes come from console input
- * events, and FeTerm asks for a Break through a named event (pty_send_break).
+ * events, and FEterm asks for a Break through a named event (pty_send_break).
  */
 #ifndef TE_HELPER_CON_H
 #define TE_HELPER_CON_H
@@ -13,7 +13,7 @@
 typedef struct te_hcon {
     void    *in;           /* console input (waitable) */
     void    *out;          /* console output */
-    void    *brk;          /* auto-reset event: FeTerm asks for a Break */
+    void    *brk;          /* auto-reset event: FEterm asks for a Break */
     uint16_t cols, rows;
     uint16_t surrogate;    /* high half of a UTF-16 pair split across reads */
 } te_hcon;

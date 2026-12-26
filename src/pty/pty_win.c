@@ -590,7 +590,7 @@ te_err pty_spawn(te_pty *p, const te_pty_opts *o)
     STARTUPINFOEXW si = { 0 };
     si.StartupInfo.cb = sizeof si;
     /* Empty standard handles: the child must use the pseudo console, never ours
-     * (FeTerm started from a console window has real ones). */
+     * (FEterm started from a console window has real ones). */
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.lpAttributeList = attrs;
     if (!CreateProcessW(nullptr, wcmd, nullptr, nullptr, FALSE,

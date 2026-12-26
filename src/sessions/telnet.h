@@ -2,7 +2,7 @@
  * Built-in Telnet client (RFC 854/855) for old network gear and terminal
  * servers. The protocol is a pure state machine (testable without a
  * network); telnet_helper_main() runs it between the pane's pty and a TCP
- * socket when FeTerm is started as `feterm --telnet-helper HOST PORT KEEPALIVE`.
+ * socket when FEterm is started as `feterm --telnet-helper HOST PORT KEEPALIVE`.
  *
  * Negotiated: ECHO and SGA (character-at-a-time with remote echo), BINARY,
  * TTYPE (sends $TERM) and NAWS (window size). Everything else is refused.

@@ -6,7 +6,7 @@
 ;  Installs per user (no administrator rights, %LOCALAPPDATA%\Programs) by
 ;  default; the installer offers "install for all users" too, which winget
 ;  uses for --scope machine. Upgrades replace the previous version in place;
-;  the user's settings and sessions in %APPDATA%\FeTerm are never touched.
+;  the user's settings and sessions in %APPDATA%\FEterm are never touched.
 ; ---------------------------------------------------------------------------
 #ifndef AppVersion
   #error Pass /DAppVersion=X.Y.Z
@@ -18,7 +18,7 @@
   #error Pass /DStageDir=<folder made by stage.sh>
 #endif
 
-#define AppName    "FeTerm"
+#define AppName    "FEterm"
 #define AppExe     "feterm.exe"
 #define AppURL     "https://gitlab.com/faheeme/feterm"
 #define AppHome    "https://faheeme.gitlab.io/feterm-site/"
@@ -35,7 +35,7 @@ AppSupportURL={#AppURL}/-/issues
 AppUpdatesURL={#AppURL}/-/releases
 DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
-; Inno 6 hides the Welcome page by default; FeTerm's shows the banner and what gets installed.
+; Inno 6 hides the Welcome page by default; FEterm's shows the banner and what gets installed.
 DisableWelcomePage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog commandline
@@ -62,12 +62,12 @@ CloseApplications=yes
 ChangesAssociations=no
 
 [Messages]
-WelcomeLabel2=This will install [name/ver] on your computer.%n%nFeTerm is a terminal for network engineers: SSH, Telnet and serial sessions, syntax highlighting for Cisco, Arista, Juniper and more, and a file browser for remote hosts.%n%nYour settings and saved sessions are kept when you upgrade. Close FeTerm before you continue.
-FinishedLabel=[name] is installed.%n%nStart it from the Start menu. Your settings are kept in config.ini in your AppData\Roaming\FeTerm folder; config.ini.example in the FeTerm program folder lists every setting.
+WelcomeLabel2=This will install [name/ver] on your computer.%n%nFEterm is a terminal for network engineers: SSH, Telnet and serial sessions, syntax highlighting for Cisco, Arista, Juniper and more, and a file browser for remote hosts.%n%nYour settings and saved sessions are kept when you upgrade. Close FEterm before you continue.
+FinishedLabel=[name] is installed.%n%nStart it from the Start menu. Your settings are kept in config.ini in your AppData\Roaming\FEterm folder; config.ini.example in the FEterm program folder lists every setting.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; Flags: unchecked
-Name: "contextmenu"; Description: "Add ""Open &FeTerm here"" to folder right-click menus"; Flags: unchecked
+Name: "contextmenu"; Description: "Add ""Open &FEterm here"" to folder right-click menus"; Flags: unchecked
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -77,19 +77,19 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
-; "Open FeTerm here" on a folder and on a folder's background. "%V\." keeps a
+; "Open FEterm here" on a folder and on a folder's background. "%V\." keeps a
 ; drive root ("C:\") from ending in \" , which would escape the quote.
-Root: HKA; Subkey: "Software\Classes\Directory\shell\FeTerm"; ValueType: string; ValueData: "Open FeTerm here"; Flags: uninsdeletekey; Tasks: contextmenu
-Root: HKA; Subkey: "Software\Classes\Directory\shell\FeTerm"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe}"; Tasks: contextmenu
-Root: HKA; Subkey: "Software\Classes\Directory\shell\FeTerm\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" --directory ""%V\."""; Tasks: contextmenu
-Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\FeTerm"; ValueType: string; ValueData: "Open FeTerm here"; Flags: uninsdeletekey; Tasks: contextmenu
-Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\FeTerm"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe}"; Tasks: contextmenu
-Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\FeTerm\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" --directory ""%V\."""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\FEterm"; ValueType: string; ValueData: "Open FEterm here"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\FEterm"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\FEterm\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" --directory ""%V\."""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\FEterm"; ValueType: string; ValueData: "Open FEterm here"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\FEterm"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\FEterm\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" --directory ""%V\."""; Tasks: contextmenu
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
 Filename: "{#AppHome}"; Description: "Open the {#AppName} website (documentation and release notes)"; Flags: shellexec nowait postinstall skipifsilent unchecked
-; FeTerm's own updater runs this installer with /SILENT /relaunch=1: open FeTerm again
+; FEterm's own updater runs this installer with /SILENT /relaunch=1: open FEterm again
 ; afterwards, as the user who started it (never elevated). Other silent installs
 ; (winget, deployment tools) do not pass /relaunch, so nothing opens for them.
 Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: WantRelaunch
@@ -101,7 +101,7 @@ begin
 end;
 
 { The "Default shell" page: only shells found on this computer are offered.
-  The choice is written to a NEW %APPDATA%\FeTerm\config.ini; an existing one is
+  The choice is written to a NEW %APPDATA%\FEterm\config.ini; an existing one is
   never changed, so the page is skipped for anyone who already has settings. }
 var
   ShellPage: TInputOptionWizardPage;
@@ -109,7 +109,7 @@ var
 
 function ConfigFile: string;
 begin
-  Result := ExpandConstant('{userappdata}\FeTerm\config.ini');
+  Result := ExpandConstant('{userappdata}\FEterm\config.ini');
 end;
 
 function InPath(const Exe: string): string;
@@ -150,8 +150,8 @@ var
   Drive: string;
 begin
   ShellPage := CreateInputOptionPage(wpSelectTasks, 'Default shell',
-    'Which shell should new FeTerm tabs start?',
-    'Only shells installed on this computer are listed. You can change this later with "shell =" under [terminal] in %APPDATA%\FeTerm\config.ini.',
+    'Which shell should new FEterm tabs start?',
+    'Only shells installed on this computer are listed. You can change this later with "shell =" under [terminal] in %APPDATA%\FEterm\config.ini.',
     True, False);
   AddShell('', 'Automatic: PowerShell 7 if installed, else Windows PowerShell');
   if (InPath('pwsh.exe') <> '') or FileExists(ExpandConstant('{commonpf64}\PowerShell\7\pwsh.exe')) then
@@ -187,7 +187,7 @@ begin
   Id := ShellIds[ShellPage.SelectedValueIndex];
   if not ForceDirectories(ExtractFileDir(ConfigFile)) or
      not SaveStringToFile(ConfigFile,
-       '; Created by the FeTerm installer. config.ini.example in the FeTerm folder lists every setting.'#13#10 +
+       '; Created by the FEterm installer. config.ini.example in the FEterm folder lists every setting.'#13#10 +
        '[terminal]'#13#10 + 'shell = ' + Id + #13#10, False) then
     Log('Could not write ' + ConfigFile);
 end;

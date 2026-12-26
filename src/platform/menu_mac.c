@@ -1,6 +1,6 @@
 /*
  * SDL's default macOS menu bar gives Cmd+W to "Window > Close", which would
- * close the whole window (and so quit) before FeTerm sees the key. Clearing
+ * close the whole window (and so quit) before FEterm sees the key. Clearing
  * that menu item's key equivalent lets Cmd+W reach the keymap (close_pane);
  * the red close button and Cmd+Q still close the window. Plain C through the
  * Objective-C runtime, so no Objective-C source is needed.

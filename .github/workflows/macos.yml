@@ -120,7 +120,7 @@ jobs:
           make install PREFIX="$prefix"
           make app-unbundled PREFIX="$prefix"
           "$prefix/bin/feterm" --version
-          ls "$prefix/share/feterm" "$prefix/FeTerm.app/Contents/MacOS"
+          ls "$prefix/share/feterm" "$prefix/FEterm.app/Contents/MacOS"
           test -f "$prefix/share/feterm/fonts.conf" && test -f "$prefix/share/man/man1/feterm.1"
 
       - name: App bundle and disk image
@@ -159,6 +159,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-             --title "FeTerm ${GITHUB_REF_NAME#v} (macOS)" \
+             --title "FEterm ${GITHUB_REF_NAME#v} (macOS)" \
              --notes "macOS builds of ${GITHUB_REF_NAME}. Source, notes and other platforms: https://gitlab.com/faheeme/feterm/-/releases/${GITHUB_REF_NAME}" \
              $(find . -name '*.dmg')
