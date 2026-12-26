@@ -3,7 +3,7 @@
 # Built and signed by packaging/alpine/build-repo.sh for the FEterm apk
 # repository (https://faheeme.gitlab.io/feterm-apk/), not for aports.
 pkgname=feterm
-pkgver=0.7.1
+pkgver=0.7.2
 pkgrel=0
 pkgdesc="Modern terminal emulator with PCRE2 syntax highlighting for Cisco, Arista and Juniper"
 url="https://faheeme.gitlab.io/feterm-site/"
@@ -53,5 +53,5 @@ package() {
 }
 
 sha512sums="
-0eaf0a15a2331c16c3c72ea5259453997129c6f4d3fb562a069f129de8f980f5f622e16462e41f7a4484167539116b587aedcdd09323b48361ff7ca07a90c262  feterm-0.7.1.tar.gz
+8ac28e05190d5c42d8d8c3db6b8151422cde0e1791aadbe3ae205e5e5fbba0d60b8545197b0b9cca3015e27515bceb83673484cf700345e34261806686acdeb5  feterm-0.7.2.tar.gz
 "
