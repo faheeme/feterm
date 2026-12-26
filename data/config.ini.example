@@ -91,7 +91,7 @@ scrollback = 10000
 bold_is_bright = false
 ; New local shells start with the FEterm logo, version and author
 banner = true
-; Windows: look for a new FEterm release once a day (at gitlab.com) and offer to
+; Windows: look for a new FEterm release on every start (at gitlab.com) and offer to
 ; install it. Linux and macOS update through their package managers.
 check_updates = true
 ; none | visual | urgent

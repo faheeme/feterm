@@ -2727,8 +2727,7 @@ static int service_update(app *a, uint64_t now)
     if (a->upd_due_ms != 0) {
         if (now >= a->upd_due_ms) {
             a->upd_due_ms = 0;
-            if (a->cfg.check_updates && update_due(&a->upd_state, (int64_t)time(nullptr)) &&
-                updater_start_check(a->upd)) {
+            if (a->cfg.check_updates && updater_start_check(a->upd)) {
                 a->upd_manual = false;
             }
         } else {
@@ -4010,7 +4009,7 @@ int main(int argc, char **argv)
         a.sb_ready = true;
     }
     apply_files_config(&a);
-    /* Windows: the daily update check, 15 s after start so it never slows the first window. */
+    /* Windows: the update check on every start, 15 s in so it never slows the first window. */
     if (updater_supported() && updater_create(&a.upd) == TE_OK) {
         char cfgdir[TE_PATH_MAX] = { 0 };
         if (paths_config_dir(cfgdir, sizeof cfgdir) == TE_OK &&

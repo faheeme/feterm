@@ -86,10 +86,6 @@ static void test_update(void)
     }
     update_state_load(file, &r);
     CHECK(r.last_check == 0 && r.skip[0] == '\0');
-    CHECK(update_due(&r, 1700000000));
-    r.last_check = 1700000000;
-    CHECK(!update_due(&r, 1700000000 + 3600) && update_due(&r, 1700000000 + 24 * 3600));
-    CHECK(update_due(&r, 1600000000));   /* clock went back: check again */
     (void)remove(file);
     (void)rmdir(dir);
 }
