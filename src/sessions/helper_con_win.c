@@ -45,7 +45,7 @@ bool hcon_open(te_hcon *c)
         return false;
     }
     query_size(c);
-    /* ConPTY titles the pane with this program's path; an empty title lets FeTerm show the session name. */
+    /* ConPTY titles the pane with this program's path; an empty title lets FEterm show the session name. */
     (void)SetConsoleTitleW(L"");
     wchar_t name[64] = { 0 };
     if (hcon_break_name(GetCurrentProcessId(), name, TE_ARRAY_LEN(name)) == TE_OK) {

@@ -1,4 +1,4 @@
-# FeTerm
+# FEterm
 
 **Website:** https://faheeme.gitlab.io/feterm-site/
 
@@ -20,7 +20,7 @@ saved command snippets.
 
 ### Fedora, Rocky, AlmaLinux and RHEL
 
-FeTerm is packaged in [COPR](https://copr.fedorainfracloud.org/coprs/faheeme/feterm/) for
+FEterm is packaged in [COPR](https://copr.fedorainfracloud.org/coprs/faheeme/feterm/) for
 Fedora 43, 44, 45 and Rawhide, and for Rocky, AlmaLinux and RHEL 10 (x86_64 and aarch64).
 
 Fedora:
@@ -38,7 +38,7 @@ sudo dnf copr enable faheeme/feterm
 sudo dnf install feterm
 ```
 
-Updates arrive with `sudo dnf upgrade`. On Fedora, the package tells dnf to check FeTerm's
+Updates arrive with `sudo dnf upgrade`. On Fedora, the package tells dnf to check FEterm's
 repo for new versions every hour, so `--refresh` isn't needed. Rocky, AlmaLinux and RHEL 10
 use the older dnf, which checks every day or two; to make it hourly there too, run once:
 
@@ -46,7 +46,7 @@ use the older dnf, which checks every day or two; to make it hourly there too, r
 sudo dnf config-manager --save --setopt='copr:copr.fedorainfracloud.org:faheeme:feterm.metadata_expire=1h'
 ```
 
-To remove FeTerm and the repo:
+To remove FEterm and the repo:
 
 ```sh
 sudo dnf remove feterm
@@ -55,7 +55,7 @@ sudo dnf copr remove faheeme/feterm
 
 ### Ubuntu
 
-FeTerm is packaged in a [PPA](https://launchpad.net/~faheeme/+archive/ubuntu/feterm) for
+FEterm is packaged in a [PPA](https://launchpad.net/~faheeme/+archive/ubuntu/feterm) for
 Ubuntu 26.04 LTS and 26.10 (amd64 and arm64). Ubuntu 24.04 has no SDL3, so it isn't supported.
 
 ```sh
@@ -63,7 +63,7 @@ sudo add-apt-repository ppa:faheeme/feterm
 sudo apt install feterm
 ```
 
-Updates arrive with `sudo apt update && sudo apt upgrade`. To remove FeTerm and the PPA:
+Updates arrive with `sudo apt update && sudo apt upgrade`. To remove FEterm and the PPA:
 
 ```sh
 sudo apt remove feterm
@@ -72,7 +72,7 @@ sudo add-apt-repository --remove ppa:faheeme/feterm
 
 ### Alpine Linux
 
-FeTerm has its own signed apk repository for Alpine 3.23, 3.24 and edge (x86_64 and
+FEterm has its own signed apk repository for Alpine 3.23, 3.24 and edge (x86_64 and
 aarch64). As root:
 
 ```sh
@@ -97,38 +97,40 @@ Windows 10 (version 1809 or newer) and 11, x64. Download from the
 [releases page](https://gitlab.com/faheeme/feterm/-/releases):
 
 - `feterm-X.Y.Z-windows-x64-setup.exe`: an installer (per user without admin rights, or
-  for all users) with a Start-menu entry and, optionally, "Open FeTerm here" on folders.
+  for all users) with a Start-menu entry and, optionally, "Open FEterm here" on folders.
 - `feterm-X.Y.Z-windows-x64.zip`: portable. Unzip anywhere and run `feterm.exe`.
 
 The files are not code-signed yet, so SmartScreen may warn the first time: choose
-**More info → Run anyway**. Settings and sessions live in `%APPDATA%\FeTerm`.
+**More info → Run anyway**. Settings and sessions live in `%APPDATA%\FEterm`.
+Until 0.7.2 the name was spelled FeTerm. The first start of 0.7.2 renames the old
+`%APPDATA%\FeTerm` folder to `FEterm`, and everything in it is kept.
 
-**Updates.** Once a day FeTerm looks at gitlab.com for a newer release. When one exists it
-asks first. **Update now** downloads the installer into `%LOCALAPPDATA%\FeTerm\updates`,
-checks it against the release's `SHA256SUMS`, then closes FeTerm, installs the update and
-opens FeTerm again. Your settings and sessions are kept. It asks before closing connected
+**Updates.** Once a day FEterm looks at gitlab.com for a newer release. When one exists it
+asks first. **Update now** downloads the installer into `%LOCALAPPDATA%\FEterm\updates`,
+checks it against the release's `SHA256SUMS`, then closes FEterm, installs the update and
+opens FEterm again. Your settings and sessions are kept. It asks before closing connected
 sessions. **Skip this version** stops it offering that release; **Cancel** asks again the
 next day. The portable zip only offers to open the release page. To turn the check off, set
 `[terminal] check_updates = false`. To check at any time, bind the `check_updates` action,
 e.g. `check_updates = ctrl+shift+u` under `[keys]`.
 
-If Microsoft Defender blocks or quarantines FeTerm instead:
+If Microsoft Defender blocks or quarantines FEterm instead:
 
 1. **Allow it from Protection history.** Open **Windows Security → Virus & threat
-   protection → Protection history**, select the entry for FeTerm and choose **Actions →
+   protection → Protection history**, select the entry for FEterm and choose **Actions →
    Allow on device**.
 2. **If it's still blocked, add an exclusion.** In **Virus & threat protection settings →
-   Manage settings → Exclusions**, choose **Add or remove exclusions** and add FeTerm's
+   Manage settings → Exclusions**, choose **Add or remove exclusions** and add FEterm's
    folder (or just `feterm.exe`).
 
-An exclusion stops Defender scanning that folder at all, so keep it to FeTerm's own folder.
+An exclusion stops Defender scanning that folder at all, so keep it to FEterm's own folder.
 
 SSH sessions and the Files tab use the OpenSSH client that comes with Windows. If `ssh -V`
 says "not recognized", add it under **Settings → System → Optional features → OpenSSH
 Client**. Telnet and serial sessions need nothing extra.
 
 New tabs start PowerShell 7 (`pwsh`) if it is installed, else Windows PowerShell, else cmd.
-To pick another shell, set `shell` under `[terminal]` in `%APPDATA%\FeTerm\config.ini`:
+To pick another shell, set `shell` under `[terminal]` in `%APPDATA%\FEterm\config.ini`:
 
 | `shell =` | starts |
 |---|---|
@@ -143,7 +145,7 @@ To pick another shell, set `shell` under `[terminal]` in `%APPDATA%\FeTerm\confi
 | `nu` | Nushell |
 | a full path | that program; give it arguments with `shell_args =` (use "double quotes" for spaces) |
 
-If the shell isn't installed, FeTerm says so and starts the default one.
+If the shell isn't installed, FEterm says so and starts the default one.
 
 Differences from Linux:
 - **The Files tab and cloned sessions ask for the password again.** Windows' OpenSSH can't
@@ -156,7 +158,7 @@ Differences from Linux:
 ### macOS
 
 macOS 15 Sequoia or newer, on Apple Silicon (every M1, M2, M3, M4 and M5 Mac) or Intel. On
-macOS 14 Sonoma, install with Homebrew, which builds FeTerm from source there.
+macOS 14 Sonoma, install with Homebrew, which builds FEterm from source there.
 
 **With Homebrew** (no Gatekeeper prompt, updates with `brew upgrade`; prebuilt for Apple
 Silicon on macOS 15 and 26; on Intel Macs and macOS 14 Homebrew builds from source, so on
@@ -164,7 +166,7 @@ Intel the disk image below is quicker):
 
 ```
 brew install faheeme/tap/feterm
-ln -sf "$(brew --prefix)/opt/feterm/FeTerm.app" /Applications/FeTerm.app   # optional: Launchpad and Dock
+ln -sf "$(brew --prefix)/opt/feterm/FEterm.app" /Applications/FEterm.app   # optional: Launchpad and Dock
 ```
 
 `feterm` also runs from any terminal. The formula lives in
@@ -172,11 +174,11 @@ ln -sf "$(brew --prefix)/opt/feterm/FeTerm.app" /Applications/FeTerm.app   # opt
 
 **Or download a disk image** from the [releases page](https://gitlab.com/faheeme/feterm/-/releases):
 `feterm-X.Y.Z-macos-arm64.dmg` (Apple Silicon) or `feterm-X.Y.Z-macos-x86_64.dmg` (Intel).
-Open the image and drag **FeTerm** to Applications.
+Open the image and drag **FEterm** to Applications.
 
 The disk image is not signed with an Apple Developer ID yet, so macOS blocks the first launch.
-On macOS 15 and newer: open FeTerm once, dismiss the warning, then go to **System
-Settings → Privacy & Security** and choose **Open Anyway**. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/FeTerm.app`.
+On macOS 15 and newer: open FEterm once, dismiss the warning, then go to **System
+Settings → Privacy & Security** and choose **Open Anyway**. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/FEterm.app`.
 
 Differences from Linux:
 - **Shortcuts use Cmd**, like Terminal.app and iTerm2 (see the table below).
@@ -315,7 +317,7 @@ two ask first). A renamed tab keeps its name until you reset it or clear the nam
 **Split all tabs** (tab or pane menu, with more than one tab open) puts every tab into one
 tab as a grid of panes, in tab order, row by row from the top left: two tabs sit side by
 side, four make a 2×2 grid (1 top left, 2 top right, 3 bottom left, 4 bottom right). With
-other counts FeTerm picks the number of rows that gives each pane the most room for an
+other counts FEterm picks the number of rows that gives each pane the most room for an
 80×24 terminal in the current window, and spreads the panes evenly over the rows, the top
 rows taking one more when they don't divide (3 → 2 + 1, 5 → 3 + 2, 7 → 3 + 2 + 2 in a
 typical window; a tall window gets more rows). A tab that was already split keeps its
@@ -333,12 +335,12 @@ left / right / up / down, Swap with next / previous pane, Split right / down, Sp
 Reconnect (a saved session) and Close pane. It never acts by itself. The actions are `move_pane_left`, `move_pane_right`,
 `move_pane_up`, `move_pane_down`, `swap_next_pane` and `swap_prev_pane` in `[keys]`.
 
-The window title is `FeTerm | <name>`: the focused pane's session name, or for a plain local
+The window title is `FEterm | <name>`: the focused pane's session name, or for a plain local
 shell the title the shell sets (` (disconnected)` is added once a session drops). Closing the
 window (or Cmd+Q, Alt+F4) asks first while SSH, Telnet or serial sessions are still connected;
 local shells and ended sessions don't hold it up.
 
-New local shells start with a small banner: the FeTerm logo, the version and the author.
+New local shells start with a small banner: the FEterm logo, the version and the author.
 Turn it off with `[terminal] banner = false`. The name, author and email come from the
 Makefile (`DISPLAY_NAME`, `AUTHOR`, `EMAIL`).
 
@@ -383,12 +385,12 @@ or press Ctrl+Shift+B to collapse it to a thin strip.
 - **Staying connected:**
   - SSH and TCP keepalives stop firewalls from dropping idle sessions.
   - Anti-idle stops the device's own idle logout (Cisco `exec-timeout`, Linux `TMOUT`):
-    after 4 minutes without typing, FeTerm sends a space and a backspace, which leave the
+    after 4 minutes without typing, FEterm sends a space and a backspace, which leave the
     line as it was. Nothing is sent while a full-screen program such as vim or less is open,
     or while a device shows a `--More--` prompt.
   - If a connection drops, the tab stays open with its history. Press Enter to reconnect, or
     set `reconnect = auto`.
-- **Passwords:** FeTerm never stores passwords itself. Use SSH keys or the agent, or type
+- **Passwords:** FEterm never stores passwords itself. Use SSH keys or the agent, or type
   the password when asked. For devices that need a typed login (Telnet, TACACS/RADIUS
   accounts, `enable`), the optional FeLogin below reads them from a file you keep.
 - **Shared logins:** SSH sessions share one login per host (OpenSSH connection sharing).
@@ -427,7 +429,7 @@ Then right-click an SSH or Telnet session and choose **Connect with FeLogin** (o
 pane). Plain Connect never uses the file.
 
 The credentials go in `.feloginrc` in the same folder as `config.ini`
-(`~/.config/feterm/.feloginrc`, or `%APPDATA%\FeTerm\.feloginrc` on Windows). It uses a
+(`~/.config/feterm/.feloginrc`, or `%APPDATA%\FEterm\.feloginrc` on Windows). It uses a
 subset of RANCID's `.cloginrc` syntax, so existing entries can be copied in:
 
 ```tcl
@@ -452,29 +454,29 @@ How it keeps your passwords safe:
   link), with mode 0600 (or 0400, read-only: `chmod 600` it to edit, then back). On
   Windows it must be owned by your account and its permissions must list no other account
   (not even SYSTEM or Administrators). The file lives in the same folder as `config.ini`,
-  `%APPDATA%\FeTerm\.feloginrc` (that is `C:\Users\<you>\AppData\Roaming\FeTerm`).
+  `%APPDATA%\FEterm\.feloginrc` (that is `C:\Users\<you>\AppData\Roaming\FEterm`).
   Set its permissions in **Command Prompt** with:
 
   ```
-  icacls "%APPDATA%\FeTerm\.feloginrc" /inheritance:r /grant:r "%USERNAME%:F"
-  icacls "%APPDATA%\FeTerm\.feloginrc" /remove:g SYSTEM Administrators Users "Authenticated Users" Everyone
-  icacls "%APPDATA%\FeTerm\.feloginrc"
+  icacls "%APPDATA%\FEterm\.feloginrc" /inheritance:r /grant:r "%USERNAME%:F"
+  icacls "%APPDATA%\FEterm\.feloginrc" /remove:g SYSTEM Administrators Users "Authenticated Users" Everyone
+  icacls "%APPDATA%\FEterm\.feloginrc"
   ```
 
   or in **PowerShell** (which does not expand `%...%`):
 
   ```powershell
-  icacls "$env:APPDATA\FeTerm\.feloginrc" /inheritance:r /grant:r "${env:USERNAME}:F"
-  icacls "$env:APPDATA\FeTerm\.feloginrc" /remove:g SYSTEM Administrators Users "Authenticated Users" Everyone
-  icacls "$env:APPDATA\FeTerm\.feloginrc"
+  icacls "$env:APPDATA\FEterm\.feloginrc" /inheritance:r /grant:r "${env:USERNAME}:F"
+  icacls "$env:APPDATA\FEterm\.feloginrc" /remove:g SYSTEM Administrators Users "Authenticated Users" Everyone
+  icacls "$env:APPDATA\FEterm\.feloginrc"
   ```
 
   The first command drops inherited entries, the second removes entries copied onto the file
   itself (names that are not there are skipped), and the last should list only your own
-  account with `(F)`. Otherwise FeTerm refuses the file, names the account that can still
+  account with `(F)`. Otherwise FEterm refuses the file, names the account that can still
   open it, and does not connect.
 - The file is read again for every login and never kept in memory; every copy of a
-  password is wiped as soon as it was typed. With FeLogin on, FeTerm writes no core dumps.
+  password is wiped as soon as it was typed. With FeLogin on, FEterm writes no core dumps.
 - A **host key question is never answered**: FeLogin stops and leaves it to you. Connect
   with FeLogin again once you have checked and accepted the key.
 - **Each password is typed once.** If the device asks again or reports an error, FeLogin
@@ -495,7 +497,7 @@ The Snippets tab (Ctrl+Shift+3) keeps commands you send often, in folders.
   connection are skipped. Every line is sent, and Enter after the last one unless you untick
   "Press Enter".
 - **Placeholders:** write `{name}` where a value changes, e.g. `interface {if}`. Before
-  sending, a small form asks for each one; the values are remembered until FeTerm closes.
+  sending, a small form asks for each one; the values are remembered until FEterm closes.
   `{{` and `}}` send a literal brace. A value can't add a line or an escape sequence.
 - **Editing:** "+ Snippet", or right-click → Edit. The Command(s) box takes one or more
   commands, one per line (Enter starts a new one, Ctrl+Enter or Cmd+Enter saves). Paste with
@@ -505,7 +507,7 @@ The Snippets tab (Ctrl+Shift+3) keeps commands you send often, in folders.
   description or command.
 
 Snippets are plain files, the same on every system: `~/.config/feterm/snippets/<folder>/<name>.ini`
-on Linux and macOS, `%APPDATA%\FeTerm\snippets\` on Windows (mode 0600). Names that Windows
+on Linux and macOS, `%APPDATA%\FEterm\snippets\` on Windows (mode 0600). Names that Windows
 can't store (`: * ? " < > |`, `CON`, `NUL`, ...) are refused, so the folder can be copied
 between systems.
 
@@ -567,9 +569,9 @@ Changes apply when the file is saved, without a restart.
 | i3, bspwm, awesome, dwm, Openbox, herbstluftwm (X11) | with picom running |
 | X11 without a compositor | drawn opaque (detected automatically) |
 
-On X11, FeTerm checks for a compositor at startup and on every config reload, so you can
+On X11, FEterm checks for a compositor at startup and on every config reload, so you can
 start picom and press Ctrl+Shift+R. Window-manager opacity rules (Hyprland `windowrule`,
-Sway `opacity`, picom `opacity-rule`) multiply with FeTerm's own setting. FeTerm doesn't ask
+Sway `opacity`, picom `opacity-rule`) multiply with FEterm's own setting. FEterm doesn't ask
 for blur itself. Hyprland's `decoration:blur`, picom's blur (`--backend glx`) and GNOME's
 Blur my Shell extension blur it automatically.
 
@@ -627,7 +629,7 @@ you ask them to. Two invisible escape codes do it:
 For bash, add this to `~/.bashrc`, locally and on servers you ssh to, then open a new shell:
 
 ```bash
-# FeTerm shell integration: prompt marks (OSC 133) + current folder (OSC 7)
+# FEterm shell integration: prompt marks (OSC 133) + current folder (OSC 7)
 if [[ $- == *i* ]]; then
     __feterm_cwd() { printf '\e]7;file://%s%s\e\\' "$HOSTNAME" "$PWD"; }
     PROMPT_COMMAND="__feterm_cwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
@@ -647,7 +649,8 @@ The icons in `data/icons/` and the window icon compiled into the binary
 (`src/platform/icon_data.h`) are pre-rendered and committed, so building and installing
 need no extra tools. X11 and Wayland compositors that support xdg-toplevel-icon (KDE, for
 example) show the window icon; GNOME takes the icon from the launcher entry instead. The
-"FeTerm>_" lettering is JetBrains Mono Bold (SIL Open Font License) converted to outlines.
+"FEterm>_" lettering is JetBrains Mono Bold (SIL Open Font License) converted to outlines.
+The 24 and 32 px icons show "FE>_" instead, and the 16 px one is drawn on the pixel grid.
 
 The vendor logos (`src/ui/logo_data.h`, also pre-rendered and committed) are monochrome marks from
 [Simple Icons](https://simpleicons.org), plus drawn generic icons and letter badges for brands

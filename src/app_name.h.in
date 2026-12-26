@@ -11,8 +11,8 @@
 #define APP_AUTHOR        "@AUTHOR@"
 #define APP_EMAIL         "@EMAIL@"
 
-/* APP_DIR_NAME: FeTerm's own folder under the config and data bases. Windows
- * users see these folders in Explorer (%APPDATA%\FeTerm), so it uses the
+/* APP_DIR_NAME: FEterm's own folder under the config and data bases. Windows
+ * users see these folders in Explorer (%APPDATA%\FEterm), so it uses the
  * display name there; elsewhere the program name (~/.config/feterm). */
 #ifdef _WIN32
 #define APP_DIR_NAME      APP_DISPLAY_NAME

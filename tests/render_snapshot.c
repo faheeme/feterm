@@ -23,7 +23,7 @@
 #include "vt/term.h"
 
 static const char demo[] =
-    "\x1b[1;38;2;137;180;250m FeTerm \x1b[0m\x1b[2m phase-1 render test\x1b[0m\r\n\r\n"
+    "\x1b[1;38;2;137;180;250m FEterm \x1b[0m\x1b[2m phase-1 render test\x1b[0m\r\n\r\n"
     " \x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[4munderline\x1b[0m \x1b[4:3;58:2::243:139:168mcurly\x1b[0m"
     " \x1b[9mstrike\x1b[0m \x1b[7minverse\x1b[0m \x1b[2mdim\x1b[0m \x1b[53moverline\x1b[0m\r\n\r\n"
     " \x1b[30;40m  \x1b[31;41m  \x1b[32;42m  \x1b[33;43m  \x1b[34;44m  \x1b[35;45m  \x1b[36;46m  \x1b[37;47m  \x1b[0m"

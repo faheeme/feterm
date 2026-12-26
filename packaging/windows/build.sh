@@ -122,15 +122,15 @@ docker run --rm -v "$top:/src:z" -w /src -e VERSION="$version" -e PKG="$name" \
     cp /usr/$cross/sys-root/mingw/bin/libpcre2-8-0.dll /usr/$cross/sys-root/mingw/bin/libwinpthread-1.dll build-windows/
     wine build-windows/test_core.exe 2>/dev/null | tail -n 1 | tee /dev/stderr | grep -q " 0 failed"
 
-    stage=build-windows/stage/FeTerm
+    stage=build-windows/stage/FEterm
     packaging/windows/stage.sh "$stage"
     mkdir -p dist
     rm -f "dist/$PKG.zip" "dist/$PKG-setup.exe"
-    (cd build-windows/stage && zip -qr "../../dist/$PKG.zip" FeTerm)
+    (cd build-windows/stage && zip -qr "../../dist/$PKG.zip" FEterm)
     echo "== installer"
     # The .iss names its output feterm-<AppVersion><BuildLabel>-windows-x64-setup.exe, which is $PKG-setup.exe.
     (cd packaging/windows && wine "C:\\InnoSetup\\ISCC.exe" /Q "/DAppVersion=$VERSION" "/DBuildLabel=$LABEL" \
-        "/DStageDir=Z:\\src\\build-windows\\stage\\FeTerm" "/OZ:\\src\\dist" feterm.iss)
+        "/DStageDir=Z:\\src\\build-windows\\stage\\FEterm" "/OZ:\\src\\dist" feterm.iss)
     [[ -f "dist/$PKG-setup.exe" ]] || { echo "build: the installer is not dist/$PKG-setup.exe" >&2; exit 1; }
     if [[ -n $SUMS ]]; then
         (cd dist && sha256sum "$PKG.zip" "$PKG-setup.exe" > "$SUMS")

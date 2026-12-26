@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build FeTerm's Alpine packages and the signed apk repository that GitLab
+# Build FEterm's Alpine packages and the signed apk repository that GitLab
 # Pages publishes (https://faheeme.gitlab.io/feterm-apk/). Everything is built
 # in throwaway alpine containers; the private key never leaves this machine.
 #

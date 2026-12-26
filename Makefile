@@ -5,7 +5,7 @@
 #  directory, app-id, data directory, window title and TERM_PROGRAM follow.
 # ---------------------------------------------------------------------------
 NAME       ?= feterm
-DISPLAY_NAME ?= FeTerm
+DISPLAY_NAME ?= FEterm
 AUTHOR     ?= Faheem Essack
 EMAIL      ?= faheem.essack@gmail.com
 VERSION    ?= 0.7.1

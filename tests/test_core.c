@@ -590,7 +590,7 @@ static bool disk_name(const char *path, char *out, size_t outsz)
     return str_copy(out, outsz, fd.cFileName) == TE_OK;
 }
 
-/* A config folder from an older release ("feterm") takes the current spelling. */
+/* A config folder from an older release ("feterm", or "FeTerm" before 0.7.2) takes the current spelling. */
 static void test_dir_case(void)
 {
     char root[512] = { 0 };
@@ -599,11 +599,18 @@ static void test_dir_case(void)
     char new_dir[600] = { 0 };
     char name[MAX_PATH] = { 0 };
     CHECK(str_fmt(old_dir, sizeof old_dir, "%s/feterm", root) == TE_OK && mkdir(old_dir, 0700) == 0);
-    CHECK(str_fmt(new_dir, sizeof new_dir, "%s/FeTerm", root) == TE_OK);
+    CHECK(str_fmt(new_dir, sizeof new_dir, "%s/FEterm", root) == TE_OK);
     os_fix_dir_case(new_dir);
-    CHECK(disk_name(new_dir, name, sizeof name) && strcmp(name, "FeTerm") == 0);
+    CHECK(disk_name(new_dir, name, sizeof name) && strcmp(name, "FEterm") == 0);
     os_fix_dir_case(new_dir);                       /* already right: nothing changes */
-    CHECK(disk_name(new_dir, name, sizeof name) && strcmp(name, "FeTerm") == 0);
+    CHECK(disk_name(new_dir, name, sizeof name) && strcmp(name, "FEterm") == 0);
+
+    /* The 0.7.2 rename: a "FeTerm" folder (0.5.x-0.7.1) becomes "FEterm". */
+    char mid_dir[600] = { 0 };
+    CHECK(rmdir(new_dir) == 0);
+    CHECK(str_fmt(mid_dir, sizeof mid_dir, "%s/FeTerm", root) == TE_OK && mkdir(mid_dir, 0700) == 0);
+    os_fix_dir_case(new_dir);
+    CHECK(disk_name(new_dir, name, sizeof name) && strcmp(name, "FEterm") == 0);
 
     /* A file is never renamed, and wildcards or a missing folder are ignored. */
     char file[600] = { 0 };
@@ -624,9 +631,9 @@ static void test_dir_case(void)
     /* A rename cut short after its first step is finished on the next start. */
     char half[600] = { 0 };
     CHECK(rmdir(new_dir) == 0);
-    CHECK(str_fmt(half, sizeof half, "%s/FeTerm.case-rename", root) == TE_OK && mkdir(half, 0700) == 0);
+    CHECK(str_fmt(half, sizeof half, "%s/FEterm.case-rename", root) == TE_OK && mkdir(half, 0700) == 0);
     os_fix_dir_case(new_dir);
-    CHECK(disk_name(new_dir, name, sizeof name) && strcmp(name, "FeTerm") == 0);
+    CHECK(disk_name(new_dir, name, sizeof name) && strcmp(name, "FEterm") == 0);
     CHECK(!disk_name(half, name, sizeof name));
 
     (void)remove(file);
@@ -1820,7 +1827,7 @@ static void test_winshell(void)
     CHECK(winshell_split_args(big, &a) == TE_ERR_RANGE);
 }
 
-/* The window title and the "close FeTerm?" question. */
+/* The window title and the "close FEterm?" question. */
 static void test_window_title(void)
 {
     char t[512] = { 0 };

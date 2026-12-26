@@ -316,7 +316,7 @@ static const char *tab_label(const te_pane *p)
     return p->sess != nullptr ? p->sess->s.name : pane_title(p);
 }
 
-/* "FeTerm | <session name>", or the shell's own title for a plain local shell. --title wins as is. */
+/* "FEterm | <session name>", or the shell's own title for a plain local shell. --title wins as is. */
 static void update_window_title(app *a)
 {
     te_pane *p = focus_pane(a);
@@ -2013,7 +2013,7 @@ static void on_key(app *a, const te_event *ev)
     }
     a->suppress_text = false;
     if (ev->key.key == TE_KEY_NONE) {
-        return;   /* a key FeTerm doesn't map: only its text event (if any) counts */
+        return;   /* a key FEterm doesn't map: only its text event (if any) counts */
     }
     if (a->pane_drag != nullptr) {
         if (ev->key.key == TE_KEY_ESCAPE) {
@@ -3907,7 +3907,7 @@ static void macos_launch_env(void)
 int main(int argc, char **argv)
 {
     os_harden_process();   /* drop the current dir from the DLL/exe search order (Windows) */
-    paths_fix_dir_case();  /* Windows: %APPDATA%\feterm from older releases becomes FeTerm */
+    paths_fix_dir_case();  /* Windows: %APPDATA%\feterm or \FeTerm from older releases becomes FEterm */
 #ifndef _WIN32
     /* Helper modes: the built-in Telnet and serial clients run inside a pane
      * (on Windows they are feterm-helper.exe, a console program). */

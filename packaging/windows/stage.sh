@@ -8,7 +8,7 @@
 #  feterm-helper.exe exist). OUTDIR gets the two programs, every DLL they
 #  need from the MinGW sys-root (found by following their imports, so the
 #  list never goes stale), ANGLE's libEGL.dll (loaded at run time, not
-#  imported), fontconfig's configuration and FeTerm's data. Everything is
+#  imported), fontconfig's configuration and FEterm's data. Everything is
 #  stripped. Called by build.sh.
 # ---------------------------------------------------------------------------
 set -euo pipefail

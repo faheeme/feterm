@@ -28,6 +28,7 @@ trap 'rm -f "$tmp"' EXIT
 curl -fsSL -o "$tmp" "$url" || die "cannot download $url"
 [[ $(sha256sum "$tmp" | cut -d' ' -f1) == "$sha" ]] || die "the download differs from $setup"
 
+# The id keeps the old spelling: winget ids never change once published.
 id=FaheemEssack.FeTerm
 schema=1.10.0
 out="$top/dist/winget/manifests/f/FaheemEssack/FeTerm/$version"
@@ -75,7 +76,7 @@ PackageVersion: $version
 PackageLocale: en-US
 Publisher: Faheem Essack
 PublisherUrl: https://gitlab.com/faheeme
-PackageName: FeTerm
+PackageName: FEterm
 PackageUrl: https://faheeme.gitlab.io/feterm-site/
 License: MIT
 LicenseUrl: https://gitlab.com/faheeme/feterm/-/blob/main/LICENSE

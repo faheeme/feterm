@@ -135,7 +135,7 @@ int telnet_helper_main(int argc, char **argv)
 {
     te_hcon con;
     if (!hcon_open(&con)) {
-        fputs("telnet: must run inside a FeTerm pane\n", stderr);
+        fputs("telnet: must run inside a FEterm pane\n", stderr);
         return 2;
     }
     if (argc != 3 || !session_host_valid(argv[0])) {

@@ -2273,7 +2273,7 @@ void remote_destroy(te_remote **rp)
     proc_stop(&r->scp);
     edit_notify_close(r);
     for (size_t i = 0; i < r->nedits; i++) {
-        /* Remove only the copies FeTerm made, and their private folders. */
+        /* Remove only the copies FEterm made, and their private folders. */
         (void)unlink(r->edits[i].local);
         (void)rmdir(r->edits[i].dir);
         TE_FREE(r->edits[i].local);

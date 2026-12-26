@@ -6,7 +6,7 @@
  * Every request goes to https://gitlab.com; the final URL after redirects
  * must still be https://gitlab.com, or the answer is thrown away. Sizes are
  * capped before anything is stored. The installer is written to a new folder
- * under %LOCALAPPDATA%\FeTerm\updates (never Downloads or the current
+ * under %LOCALAPPDATA%\FEterm\updates (never Downloads or the current
  * directory, so no DLL can be planted beside it), hashed while it streams to
  * disk, and must match SHA256SUMS from the same release before it can run.
  */
@@ -36,7 +36,7 @@ typedef enum { JOB_NONE, JOB_CHECK, JOB_DOWNLOAD } job_kind;
 
 struct te_updater {
     SRWLOCK        lock;
-    volatile LONG  cancel;          /* set when FeTerm closes: a download stops at the next chunk */
+    volatile LONG  cancel;          /* set when FEterm closes: a download stops at the next chunk */
     HANDLE         thread;
     job_kind       job;
     bool           running;

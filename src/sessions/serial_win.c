@@ -1,6 +1,6 @@
 /*
  * The serial console on Windows (in feterm-helper.exe): a COM port opened
- * exclusively, with overlapped I/O so the port, the keyboard and FeTerm's
+ * exclusively, with overlapped I/O so the port, the keyboard and FEterm's
  * Break request can all be waited on at once.
  */
 #include "sessions/serial.h"
@@ -114,7 +114,7 @@ int serial_helper_main(int argc, char **argv)
 {
     te_hcon con;
     if (!hcon_open(&con)) {
-        fputs("serial: must run inside a FeTerm pane\n", stderr);
+        fputs("serial: must run inside a FEterm pane\n", stderr);
         return 2;
     }
     te_serial_cfg cfg = { .baud = 9600, .data_bits = 8, .parity = TE_PARITY_NONE, .stop_bits = 1 };

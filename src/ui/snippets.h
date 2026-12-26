@@ -7,7 +7,7 @@
  * only selects; double-click or Enter sends to the focused pane. Right-click
  * only ever opens a menu, sending to several panes asks first, and deleting
  * always asks. A snippet with {placeholders} asks for their values before it
- * is sent; the values are remembered until FeTerm closes.
+ * is sent; the values are remembered until FEterm closes.
  */
 #ifndef TE_SNIPPETS_H
 #define TE_SNIPPETS_H

@@ -281,7 +281,7 @@ te_err update_state_save(const char *path, const te_update_state *st)
     char text[160] = { 0 };
     te_err rc = str_fmt(tmp, sizeof tmp, "%s.tmp", path);
     if (rc == TE_OK) {
-        rc = str_fmt(text, sizeof text, "; FeTerm update check (written by FeTerm)\n[update]\nlast_check = %lld\nskip = %s\n",
+        rc = str_fmt(text, sizeof text, "; FEterm update check (written by FEterm)\n[update]\nlast_check = %lld\nskip = %s\n",
                      (long long)st->last_check, st->skip);
     }
     if (rc != TE_OK) {

@@ -32,7 +32,7 @@ bool updater_start_download(te_updater *u, const te_version *v);
 /* The result of the last job, once: afterwards the status is IDLE again until the next job. */
 te_upd_status updater_poll(te_updater *u, te_version *version, char *message, size_t msgsz);
 
-/* FeTerm was installed with the installer here (not the portable zip); all_users: for everyone. */
+/* FEterm was installed with the installer here (not the portable zip); all_users: for everyone. */
 bool updater_installed(bool *all_users);
 
 /* Start the verified installer silently. On success the caller quits so it can replace the files. */
