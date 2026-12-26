@@ -1,5 +1,5 @@
 Name:           feterm
-Version:        0.7.1
+Version:        0.7.2
 Release:        1%{?dist}
 Summary:        Modern terminal emulator with network-device syntax highlighting
 License:        MIT
@@ -46,6 +46,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.gitlab.faheeme.%{n
 %config(noreplace) %{_sysconfdir}/dnf/repos.override.d/50-feterm.repo
 
 %changelog
+* Sat Dec 26 2026 Faheem Essack <faheem.essack@gmail.com> - 0.7.2-1
+- The name is now spelled FEterm (was FeTerm), with new icons; the small
+  sizes show "FE>_". TERM_PROGRAM is now FEterm.
+
 * Mon Dec 21 2026 Faheem Essack <faheem.essack@gmail.com> - 0.7.1-1
 - Split all tabs into one grid of panes, and Revert to tabs
 - Connect with FeLogin in split right / split down
